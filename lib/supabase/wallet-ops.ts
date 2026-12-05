@@ -281,3 +281,43 @@ export async function executeWalletAdjustment(
   return { success: true, difference };
 }
 
+export interface ResetBalanceParams {
+  walletId: string;
+  currentBalance: number;
+  note?: string;
+  transactionDate?: string;
+  userId: string;
+  walletName?: string;
+}
+
+/**
+ * Reset a single wallet's balance to Rp 0 via atomic balance adjustment.
+ */
+export async function resetWalletBalance(
+  supabase: SupabaseClient<Database>,
+  params: ResetBalanceParams
+) {
+  const {
+    walletId,
+    currentBalance,
+    note,
+    transactionDate = new Date().toISOString(),
+    userId,
+    walletName = "Dompet",
+  } = params;
+
+  if (currentBalance === 0) {
+    return { success: true, difference: 0 };
+  }
+
+  return executeWalletAdjustment(supabase, {
+    walletId,
+    currentBalance,
+    actualBalance: 0,
+    note: note ? `Reset saldo ${walletName}: ${note}` : `Reset saldo ${walletName} ke Rp 0`,
+    transactionDate,
+    userId,
+    walletName,
+  });
+}
+

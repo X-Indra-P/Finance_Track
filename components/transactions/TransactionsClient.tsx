@@ -27,7 +27,7 @@ import ProgressBar from "@/components/ui/ProgressBar";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import WalletTransferModal from "@/components/wallets/WalletTransferModal";
 import { useToast } from "@/components/ui/ToastProvider";
-import { isTransferTransaction } from "@/lib/utils/transaction";
+import { isNonOperationalTransaction, isBalanceResetTransaction } from "@/lib/utils/transaction";
 
 interface Props {
   userId?: string;
@@ -411,7 +411,7 @@ export default function TransactionsClient({
           <>
             {grouped.map(([day, txs]) => {
               const daySubtotal = txs.reduce((s, t) => {
-                if (isTransferTransaction(t)) return s; // Exclude internal transfers from operational daily subtotal
+                if (isNonOperationalTransaction(t)) return s; // Exclude internal transfers & balance resets from operational daily subtotal
                 return s + (t.type === "income" ? t.amount : -t.amount);
               }, 0);
               return (
@@ -441,7 +441,8 @@ export default function TransactionsClient({
                   <div className="divide-y divide-slate-100">
                     {txs.map((tx) => {
                       const isTransfer = tx.categories?.name === "Transfer Antar Dompet";
-                      const isAdjustment = tx.categories?.name === "Penyesuaian Saldo";
+                      const isReset = isBalanceResetTransaction(tx);
+                      const isAdjustment = tx.categories?.name === "Penyesuaian Saldo" && !isReset;
 
                       return (
                         <div
@@ -453,19 +454,21 @@ export default function TransactionsClient({
                             className={`w-10 h-10 rounded-xl flex items-center justify-center text-white text-xs font-bold shadow-xs flex-shrink-0 ${
                               isTransfer
                                 ? "bg-sky-600"
-                                : isAdjustment
+                                : isAdjustment || isReset
                                 ? "bg-slate-600"
                                 : ""
                             }`}
                             style={{
                               backgroundColor:
-                                !isTransfer && !isAdjustment
+                                !isTransfer && !isAdjustment && !isReset
                                   ? tx.categories?.color || "#047857"
                                   : undefined,
                             }}
                           >
                             {isTransfer ? (
                               <ArrowLeftRight className="w-4 h-4 text-white" />
+                            ) : isReset ? (
+                              <RotateCcw className="w-4 h-4 text-white" />
                             ) : isAdjustment ? (
                               <SlidersHorizontal className="w-4 h-4 text-white" />
                             ) : (
@@ -482,6 +485,11 @@ export default function TransactionsClient({
                               {isTransfer && (
                                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200">
                                   {tx.type === "income" ? "Transfer Masuk" : "Transfer Keluar"}
+                                </span>
+                              )}
+                              {isReset && (
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                                  Reset Saldo
                                 </span>
                               )}
                               {isAdjustment && (
@@ -502,6 +510,8 @@ export default function TransactionsClient({
                               className={`font-bold tabular-nums text-sm font-display ${
                                 isTransfer
                                   ? "text-sky-700"
+                                  : isReset || isAdjustment
+                                  ? "text-slate-700"
                                   : tx.type === "income"
                                   ? "text-emerald-700"
                                   : "text-rose-700"
@@ -514,6 +524,8 @@ export default function TransactionsClient({
                               className={`text-[10px] font-bold uppercase tracking-wider block ${
                                 isTransfer
                                   ? "text-sky-600"
+                                  : isReset || isAdjustment
+                                  ? "text-slate-500"
                                   : tx.type === "income"
                                   ? "text-emerald-600"
                                   : "text-rose-600"
@@ -523,6 +535,10 @@ export default function TransactionsClient({
                                 ? tx.type === "income"
                                   ? "Transfer In"
                                   : "Transfer Out"
+                                : isReset
+                                ? "Reset Saldo"
+                                : isAdjustment
+                                ? "Koreksi Saldo"
                                 : tx.type === "income"
                                 ? "Pemasukan"
                                 : "Pengeluaran"}

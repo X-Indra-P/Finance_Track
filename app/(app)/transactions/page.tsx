@@ -2,7 +2,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import TransactionsClient from "@/components/transactions/TransactionsClient";
-import { isTransferTransaction } from "@/lib/utils/transaction";
+import { isNonOperationalTransaction } from "@/lib/utils/transaction";
 
 export const metadata = { title: "Riwayat Transaksi" };
 
@@ -62,10 +62,10 @@ export default async function TransactionsPage({ searchParams }: PageProps) {
   const rows = (summaryTxs as any[]) ?? [];
 
   const totalIncome = rows
-    .filter((t) => t.type === "income" && !isTransferTransaction(t))
+    .filter((t) => t.type === "income" && !isNonOperationalTransaction(t))
     .reduce((s, t) => s + t.amount, 0);
   const totalExpense = rows
-    .filter((t) => t.type === "expense" && !isTransferTransaction(t))
+    .filter((t) => t.type === "expense" && !isNonOperationalTransaction(t))
     .reduce((s, t) => s + t.amount, 0);
 
   return (

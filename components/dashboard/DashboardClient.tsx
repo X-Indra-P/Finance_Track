@@ -30,15 +30,22 @@ import {
   CheckCircle2,
   SlidersHorizontal,
   ArrowLeftRight,
+  RotateCcw,
 } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import type { Profile, Wallet as WalletType } from "@/types/database";
 import { format } from "date-fns";
 import { id as localeId } from "date-fns/locale";
 import WalletModal from "@/components/wallets/WalletModal";
 import WalletTransferModal from "@/components/wallets/WalletTransferModal";
 import WalletAdjustmentModal from "@/components/wallets/WalletAdjustmentModal";
-import { isTransferTransaction } from "@/lib/utils/transaction";
+import WalletResetModal from "@/components/wallets/WalletResetModal";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import { useToast } from "@/components/ui/ToastProvider";
+import { createClient } from "@/lib/supabase/client";
+import { resetWalletBalance } from "@/lib/supabase/wallet-ops";
+import { isNonOperationalTransaction, isBalanceResetTransaction } from "@/lib/utils/transaction";
 
 interface Props {
   profile: Profile | null;
@@ -89,11 +96,54 @@ export default function DashboardClient({
   const [chartView, setChartView] = useState<"monthly" | "quarterly">("monthly");
 
   // Modals state
+  const router = useRouter();
+  const supabase = createClient();
+  const { showSuccess, showError, setGlobalLoading } = useToast();
   const [isWalletModalOpen, setIsWalletModalOpen] = useState(false);
   const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
   const [transferSourceWalletId, setTransferSourceWalletId] = useState("");
   const [isAdjustmentModalOpen, setIsAdjustmentModalOpen] = useState(false);
   const [selectedWalletForAdjustment, setSelectedWalletForAdjustment] = useState<WalletType | null>(null);
+  const [isResetModalOpen, setIsResetModalOpen] = useState(false);
+  const [walletToReset, setWalletToReset] = useState<WalletType | null>(null);
+  const [isResettingWallet, setIsResettingWallet] = useState(false);
+
+  const handleQuickResetConfirm = async () => {
+    if (!walletToReset) return;
+    setIsResettingWallet(true);
+    setGlobalLoading(true);
+    try {
+      let uid = profile?.id;
+      if (!uid) {
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+        if (!user) throw new Error("Sesi login berakhir. Silakan login kembali.");
+        uid = user.id;
+      }
+
+      await resetWalletBalance(supabase, {
+        walletId: walletToReset.id,
+        currentBalance: walletToReset.balance || 0,
+        userId: uid,
+        walletName: walletToReset.name,
+      });
+
+      setIsResettingWallet(false);
+      setGlobalLoading(false);
+      showSuccess(
+        "Saldo Berhasil Direset!",
+        `Saldo ${walletToReset.name} kini telah dikembalikan menjadi Rp 0.`
+      );
+      setWalletToReset(null);
+      router.refresh();
+    } catch (err: unknown) {
+      setIsResettingWallet(false);
+      setGlobalLoading(false);
+      const msg = err instanceof Error ? err.message : "Terjadi kesalahan saat mereset saldo.";
+      showError("Gagal Mereset Saldo", msg);
+    }
+  };
 
   const [dateLabel, setDateLabel] = useState("");
   const [monthYear, setMonthYear] = useState("");
@@ -116,20 +166,20 @@ export default function DashboardClient({
 
   const { totalIncome, totalExpense } = useMemo(() => {
     const totalIncome = currentMonthTxs
-      .filter((t) => t.type === "income" && !isTransferTransaction(t))
+      .filter((t) => t.type === "income" && !isNonOperationalTransaction(t))
       .reduce((s, t) => s + t.amount, 0);
     const totalExpense = currentMonthTxs
-      .filter((t) => t.type === "expense" && !isTransferTransaction(t))
+      .filter((t) => t.type === "expense" && !isNonOperationalTransaction(t))
       .reduce((s, t) => s + t.amount, 0);
     return { totalIncome, totalExpense };
   }, [currentMonthTxs]);
 
   const { prevIncome, prevExpense } = useMemo(() => {
     const prevIncome = prevMonthTxs
-      .filter((t) => t.type === "income" && !isTransferTransaction(t))
+      .filter((t) => t.type === "income" && !isNonOperationalTransaction(t))
       .reduce((s, t) => s + t.amount, 0);
     const prevExpense = prevMonthTxs
-      .filter((t) => t.type === "expense" && !isTransferTransaction(t))
+      .filter((t) => t.type === "expense" && !isNonOperationalTransaction(t))
       .reduce((s, t) => s + t.amount, 0);
     return { prevIncome, prevExpense };
   }, [prevMonthTxs]);
@@ -151,7 +201,7 @@ export default function DashboardClient({
       const monthly: Record<number, { income: number; expense: number }> = {};
       for (let m = 0; m < 12; m++) monthly[m] = { income: 0, expense: 0 };
       yearlyTxs.forEach((t) => {
-        if (isTransferTransaction(t)) return; // Exclude internal transfers
+        if (isNonOperationalTransaction(t)) return; // Exclude internal transfers & balance resets
         const m = new Date(t.transaction_date).getMonth();
         if (t.type === "income") monthly[m].income += t.amount / 1_000_000;
         else monthly[m].expense += t.amount / 1_000_000;
@@ -169,7 +219,7 @@ export default function DashboardClient({
         { name: "Q4 (Okt-Des)", income: 0, expense: 0 },
       ];
       yearlyTxs.forEach((t) => {
-        if (isTransferTransaction(t)) return; // Exclude internal transfers
+        if (isNonOperationalTransaction(t)) return; // Exclude internal transfers & balance resets
         const m = new Date(t.transaction_date).getMonth();
         const qIdx = Math.floor(m / 3);
         if (t.type === "income") quarters[qIdx].income += t.amount / 1_000_000;
@@ -353,22 +403,20 @@ export default function DashboardClient({
                   <button
                     type="button"
                     onClick={() => setChartView("monthly")}
-                    className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
-                      chartView === "monthly"
+                    className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${chartView === "monthly"
                         ? "bg-white text-slate-900 shadow-xs"
                         : "text-slate-600 hover:text-slate-900"
-                    }`}
+                      }`}
                   >
                     Per Bulan
                   </button>
                   <button
                     type="button"
                     onClick={() => setChartView("quarterly")}
-                    className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
-                      chartView === "quarterly"
+                    className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${chartView === "quarterly"
                         ? "bg-white text-slate-900 shadow-xs"
                         : "text-slate-600 hover:text-slate-900"
-                    }`}
+                      }`}
                   >
                     Kuartal
                   </button>
@@ -450,11 +498,10 @@ export default function DashboardClient({
                 <TrendingUp className="w-4 h-4" />
               </div>
               <span
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold ${
-                  cashflow >= 0
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold ${cashflow >= 0
                     ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
                     : "bg-rose-50 text-rose-800 border border-rose-200"
-                }`}
+                  }`}
               >
                 {cashflow >= 0 ? "Surplus Kas" : "Defisit Kas"}
               </span>
@@ -465,9 +512,8 @@ export default function DashboardClient({
                 Selisih Bersih (Cashflow)
               </p>
               <div
-                className={`text-2xl sm:text-3xl font-extrabold font-display tracking-tight tabular-nums ${
-                  cashflow >= 0 ? "text-emerald-700" : "text-rose-700"
-                }`}
+                className={`text-2xl sm:text-3xl font-extrabold font-display tracking-tight tabular-nums ${cashflow >= 0 ? "text-emerald-700" : "text-rose-700"
+                  }`}
               >
                 {cashflow >= 0 ? "+" : ""}{formatRupiah(cashflow)}
               </div>
@@ -532,7 +578,17 @@ export default function DashboardClient({
             </p>
           </div>
 
-          <div className="flex items-center gap-2 self-start sm:self-auto">
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            {wallets.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setIsResetModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 hover:bg-rose-100 text-xs font-semibold transition-all shadow-xs cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5 text-rose-700" />
+                Reset Saldo
+              </button>
+            )}
             {wallets.length >= 2 && (
               <button
                 type="button"
@@ -575,13 +631,12 @@ export default function DashboardClient({
           </div>
         ) : (
           <div
-            className={`grid gap-4 ${
-              wallets.length === 1
+            className={`grid gap-4 ${wallets.length === 1
                 ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
                 : wallets.length === 2
-                ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
-                : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4"
-            }`}
+                  ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
+                  : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4"
+              }`}
           >
             {wallets.map((wallet) => {
               const IconComp = getWalletIcon(wallet.type);
@@ -599,6 +654,21 @@ export default function DashboardClient({
                     </div>
 
                     <div className="flex items-center gap-1">
+                      {/* Reset Saldo Button */}
+                      <button
+                        type="button"
+                        disabled={(wallet.balance || 0) === 0}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setWalletToReset(wallet);
+                        }}
+                        className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-slate-400 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                        title={(wallet.balance || 0) === 0 ? "Saldo sudah Rp 0" : "Reset Saldo ke Rp 0"}
+                        aria-label="Reset Saldo"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                      </button>
+
                       {/* Koreksi Saldo Button */}
                       <button
                         type="button"
@@ -628,10 +698,10 @@ export default function DashboardClient({
                       {wallet.type === "bank"
                         ? "Rekening Bank Utama"
                         : wallet.type === "e_wallet"
-                        ? "Dompet Digital Harian"
-                        : wallet.type === "cash"
-                        ? "Uang Tunai Fisik"
-                        : "Akun Investasi"}
+                          ? "Dompet Digital Harian"
+                          : wallet.type === "cash"
+                            ? "Uang Tunai Fisik"
+                            : "Akun Investasi"}
                     </p>
                   </div>
 
@@ -706,11 +776,10 @@ export default function DashboardClient({
                   key={f}
                   type="button"
                   onClick={() => setTxFilter(f)}
-                  className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${
-                    txFilter === f
+                  className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${txFilter === f
                       ? "bg-emerald-700 text-white shadow-xs"
                       : "text-slate-600 hover:text-slate-900 hover:bg-slate-50"
-                  }`}
+                    }`}
                 >
                   {f === "all" ? "Semua" : f === "income" ? "Pemasukan" : "Pengeluaran"}
                 </button>
@@ -741,7 +810,8 @@ export default function DashboardClient({
             <div className="divide-y divide-slate-100">
               {filteredTxs.map((tx) => {
                 const isTransfer = tx.categories?.name === "Transfer Antar Dompet";
-                const isAdjustment = tx.categories?.name === "Penyesuaian Saldo";
+                const isReset = isBalanceResetTransaction(tx);
+                const isAdjustment = tx.categories?.name === "Penyesuaian Saldo" && !isReset;
 
                 return (
                   <div
@@ -750,22 +820,23 @@ export default function DashboardClient({
                   >
                     {/* Category icon container */}
                     <div
-                      className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 text-white text-xs font-bold shadow-xs ${
-                        isTransfer
+                      className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 text-white text-xs font-bold shadow-xs ${isTransfer
                           ? "bg-sky-600"
-                          : isAdjustment
-                          ? "bg-slate-600"
-                          : ""
-                      }`}
+                          : isAdjustment || isReset
+                            ? "bg-slate-600"
+                            : ""
+                        }`}
                       style={{
                         backgroundColor:
-                          !isTransfer && !isAdjustment
+                          !isTransfer && !isAdjustment && !isReset
                             ? tx.categories?.color || "#047857"
                             : undefined,
                       }}
                     >
                       {isTransfer ? (
                         <ArrowLeftRight className="w-4 h-4 text-white" />
+                      ) : isReset ? (
+                        <RotateCcw className="w-4 h-4 text-white" />
                       ) : isAdjustment ? (
                         <SlidersHorizontal className="w-4 h-4 text-white" />
                       ) : (
@@ -783,6 +854,11 @@ export default function DashboardClient({
                             Transfer
                           </span>
                         )}
+                        {isReset && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                            Reset Saldo
+                          </span>
+                        )}
                         {isAdjustment && (
                           <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
                             Koreksi Saldo
@@ -796,13 +872,14 @@ export default function DashboardClient({
 
                     <div className="text-right flex-shrink-0">
                       <p
-                        className={`font-bold tabular-nums text-sm font-display ${
-                          isTransfer
+                        className={`font-bold tabular-nums text-sm font-display ${isTransfer
                             ? "text-sky-700"
-                            : tx.type === "income"
-                            ? "text-emerald-700"
-                            : "text-rose-700"
-                        }`}
+                            : isReset || isAdjustment
+                              ? "text-slate-700"
+                              : tx.type === "income"
+                                ? "text-emerald-700"
+                                : "text-rose-700"
+                          }`}
                       >
                         {tx.type === "income" ? "+" : "-"}{formatRupiah(tx.amount)}
                       </p>
@@ -854,6 +931,29 @@ export default function DashboardClient({
         }}
         wallet={selectedWalletForAdjustment}
         userId={profile?.id}
+      />
+
+      {/* 4. Reset Saldo Dompet */}
+      <WalletResetModal
+        isOpen={isResetModalOpen}
+        onClose={() => setIsResetModalOpen(false)}
+        wallets={wallets}
+        userId={profile?.id}
+      />
+
+      {/* 5. Crucial Alert: Quick Reset Saldo dari Kartu Dompet */}
+      <ConfirmDialog
+        isOpen={Boolean(walletToReset)}
+        title={`Reset Saldo ${walletToReset?.name || "Dompet"}?`}
+        description={`Saldo dompet "${walletToReset?.name}" sebesar ${formatRupiah(
+          walletToReset?.balance || 0
+        )} akan dikembalikan menjadi Rp 0. Tindakan ini akan dicatat sebagai Penyesuaian Saldo di riwayat transaksi.`}
+        confirmText="Ya, Reset ke Rp 0"
+        cancelText="Batal"
+        variant="destructive"
+        loading={isResettingWallet}
+        onConfirm={handleQuickResetConfirm}
+        onClose={() => setWalletToReset(null)}
       />
     </div>
   );
