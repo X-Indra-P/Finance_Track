@@ -7,7 +7,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { Eye, EyeOff, Lock, Mail, TrendingUp, ShieldCheck, Clock } from "lucide-react";
+import { Eye, EyeOff, Clock, AlertCircle } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import ProgressBar from "@/components/ui/ProgressBar";
 
@@ -25,12 +25,12 @@ function SessionExpiredBanner() {
   if (!isExpired) return null;
 
   return (
-    <div className="mb-4 p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2.5 animate-in fade-in duration-200">
-      <Clock className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
+    <div className="mb-5 p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-950 text-xs flex items-start gap-2.5">
+      <Clock className="w-4 h-4 text-amber-700 flex-shrink-0 mt-0.5" />
       <div>
-        <p className="font-bold">Sesi Anda Telah Berakhir (Batas 6 Jam)</p>
+        <p className="font-bold">Sesi kamu sudah berakhir</p>
         <p className="mt-0.5 text-amber-800 leading-relaxed">
-          Batas waktu login telah mencapai 6 jam dari waktu terakhir Anda masuk. Demi keamanan dan privasi data keuangan Anda, silakan masuk kembali.
+          Demi keamanan catatan keuanganmu, silakan masuk kembali.
         </p>
       </div>
     </div>
@@ -58,166 +58,130 @@ export default function LoginPage() {
       password: data.password,
     });
     if (error) {
-      setServerError("Email atau kata sandi salah. Silakan coba lagi.");
+      setServerError("Email atau kata sandi salah. Coba periksa kembali.");
       setLoading(false);
       return;
     }
 
-    // Set 6-hour login timestamp cookie (6 hours = 21600 seconds)
     document.cookie = `dompetku_login_time=${Date.now()}; path=/; max-age=${6 * 60 * 60}; SameSite=Lax`;
-
     router.push("/");
     router.refresh();
   };
 
   return (
-    <div className="flex-1 flex flex-col lg:flex-row">
-      {/* Left hero */}
-      <div className="hidden lg:flex flex-col justify-center px-16 py-12 w-[480px] flex-shrink-0">
-        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-[var(--color-income-border)] bg-[var(--color-income-bg)] mb-8 w-fit">
-          <ShieldCheck className="w-3.5 h-3.5 text-[var(--color-primary-brand)]" />
-          <span className="text-xs font-semibold text-[var(--color-primary-brand)] uppercase tracking-wide">
-            Aman &amp; Terlisensi Finansial
+    <div className="w-full max-w-[960px] grid grid-cols-1 lg:grid-cols-11 gap-6 items-stretch">
+      {/* Left visual card (desktop) */}
+      <div className="hidden lg:flex lg:col-span-5 rounded-[2rem] bg-ink text-white p-8 flex-col justify-between">
+        <div>
+          <span className="inline-flex items-center h-8 px-3.5 rounded-full bg-lime text-ink text-xs font-extrabold">
+            DompetKu
           </span>
+          <h1 className="text-3xl font-extrabold font-display tracking-tight leading-snug mt-6">
+            Pantau uang masuk, keluar, dan semua dompetmu di satu tempat.
+          </h1>
+          <p className="text-sm text-white/65 mt-3 leading-relaxed">
+            Ringkas, cepat dicatat, dan jelas ke mana perginya uangmu setiap bulan.
+          </p>
         </div>
 
-        <h1 className="text-4xl font-bold text-[var(--color-text-900)] font-display leading-tight mb-4">
-          Selamat datang kembali di{" "}
-          <span className="text-[var(--color-primary-brand)]">DompetKu.</span>
-        </h1>
-        <p className="text-[var(--color-text-500)] mb-10 leading-relaxed">
-          Lanjutkan memantau arus kas dan mencapai kebebasan finansial bersama
-          jutaan pengguna DompetKu.
-        </p>
-
-        <div className="bg-white border border-[var(--color-border)] rounded-xl p-5 shadow-[var(--shadow-level-1)]">
-          <div className="flex items-center gap-2 mb-3">
-            <TrendingUp className="w-4 h-4 text-[var(--color-primary-brand)]" />
-            <span className="text-sm font-semibold text-[var(--color-text-900)] font-display">
-              Estimasi Pertumbuhan Saldo
-            </span>
-            <span className="ml-auto badge-income">+28.4%</span>
+        <div className="rounded-3xl bg-white/10 p-5 space-y-3 mt-10">
+          <div className="flex items-center justify-between text-xs text-white/60">
+            <span>Arus kas rapi</span>
+            <span className="text-lime font-bold">Real-time</span>
           </div>
-          <p className="text-xs text-[var(--color-text-500)] mb-4">
-            Rata-rata pengguna aktif DompetKu
+          <div className="flex items-center gap-2">
+            <span className="h-2.5 flex-1 rounded-full bg-lime" />
+            <span className="h-2.5 w-12 rounded-full bg-white/25" />
+          </div>
+          <p className="text-xs text-white/70">
+            Transfer, koreksi, dan reset saldo tidak mengacaukan laporan pengeluaranmu.
           </p>
-          <svg viewBox="0 0 240 60" className="w-full" fill="none">
-            <polyline
-              points="0,55 30,48 60,42 90,35 120,30 150,22 180,16 210,12 240,8"
-              stroke="#047857"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <polyline
-              points="0,55 30,48 60,42 90,35 120,30 150,22 180,16 210,12 240,8 240,60 0,60"
-              fill="url(#chartGrad2)"
-            />
-            <defs>
-              <linearGradient id="chartGrad2" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#10b981" stopOpacity="0.2" />
-                <stop offset="100%" stopColor="#10b981" stopOpacity="0" />
-              </linearGradient>
-            </defs>
-          </svg>
         </div>
       </div>
 
-      {/* Right form */}
-      <div className="flex-1 flex items-center justify-center p-6 py-12">
-        <div className="w-full max-w-[440px] bg-white rounded-2xl border border-[var(--color-border)] shadow-[var(--shadow-level-2)] overflow-hidden">
-          {/* Action Progress Bar */}
-          <ProgressBar loading={loading} height="h-1" />
+      {/* Form card */}
+      <div className="lg:col-span-6 rounded-[2rem] bg-white border border-line overflow-hidden shadow-xs">
+        <ProgressBar loading={loading} height="h-1" />
 
-          <div className="p-8">
-            <div className="flex items-center gap-2 mb-6">
-              <div className="w-8 h-8 bg-[var(--color-primary-brand)] rounded-lg flex items-center justify-center">
-                <span className="text-white font-bold text-sm">D</span>
-              </div>
-              <span className="font-display font-bold text-[var(--color-primary-dark)]">DompetKu</span>
-            </div>
-
-            <h2 className="text-2xl font-bold text-[var(--color-text-900)] font-display mb-1">
-              Masuk ke Akun Anda
+        <div className="p-6 sm:p-9">
+          <div className="mb-6">
+            <h2 className="text-2xl sm:text-3xl font-extrabold text-ink font-display tracking-tight">
+              Selamat datang kembali
             </h2>
-            <p className="text-sm text-[var(--color-text-500)] mb-6">
-              Kelola keuangan pribadi Anda dengan bijak dan terencana.
-            </p>
-
-            {/* Session Expired Banner */}
-            <Suspense fallback={null}>
-              <SessionExpiredBanner />
-            </Suspense>
-
-            {serverError && (
-              <div className="mb-4 px-4 py-3 rounded-lg bg-[var(--color-error-bg)] text-[var(--color-error)] text-sm">
-                {serverError}
-              </div>
-            )}
-
-            <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-              <div>
-                <label className="text-sm font-semibold text-[var(--color-text-700)] mb-1 block">
-                  Alamat Email
-                </label>
-                <div className="relative">
-                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--color-text-400)]" />
-                  <input
-                    {...register("email")}
-                    type="email"
-                    placeholder="nama@email.com"
-                    className="w-full pl-9 pr-3 py-3 rounded-lg border border-[var(--color-border-strong)] bg-white text-sm placeholder:text-[var(--color-text-400)] input-emerald"
-                  />
-                </div>
-                {errors.email && (
-                  <p className="text-xs text-[var(--color-expense)] mt-1">{errors.email.message}</p>
-                )}
-              </div>
-
-              <div>
-                <label className="text-sm font-semibold text-[var(--color-text-700)] mb-1 block">
-                  Kata Sandi
-                </label>
-                <div className="relative">
-                  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--color-text-400)]" />
-                  <input
-                    {...register("password")}
-                    type={showPass ? "text" : "password"}
-                    placeholder="Kata sandi Anda"
-                    className="w-full pl-9 pr-10 py-3 rounded-lg border border-[var(--color-border-strong)] bg-white text-sm placeholder:text-[var(--color-text-400)] input-emerald"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPass(!showPass)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--color-text-400)] hover:text-[var(--color-text-700)]"
-                  >
-                    {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-                {errors.password && (
-                  <p className="text-xs text-[var(--color-expense)] mt-1">{errors.password.message}</p>
-                )}
-              </div>
-
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full py-3 rounded-lg bg-[var(--color-primary-brand)] hover:bg-[var(--color-primary-dark)] text-white font-semibold text-sm transition-all btn-primary cursor-pointer disabled:opacity-60"
-              >
-                {loading ? "Memverifikasi..." : "Masuk"}
-              </button>
-            </form>
-
-            <p className="text-center text-sm text-[var(--color-text-500)] mt-6">
-              Belum punya akun?{" "}
-              <Link
-                href="/auth/register"
-                className="font-semibold text-[var(--color-primary-brand)] hover:underline"
-              >
-                Daftar sekarang
-              </Link>
+            <p className="text-sm text-muted mt-1">
+              Masuk ke akun DompetKu untuk melanjutkan catatanmu.
             </p>
           </div>
+
+          <Suspense fallback={null}>
+            <SessionExpiredBanner />
+          </Suspense>
+
+          {serverError && (
+            <div className="mb-5 p-3.5 rounded-2xl bg-loss-soft text-loss text-xs font-bold flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+              <span>{serverError}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+            <div>
+              <label className="text-xs font-bold text-muted uppercase tracking-wider block mb-1.5">
+                Email
+              </label>
+              <input
+                type="email"
+                autoComplete="email"
+                placeholder="nama@email.com"
+                {...register("email")}
+                className="w-full h-12 px-4 rounded-2xl border border-line bg-canvas focus:bg-white text-sm text-ink placeholder:text-subtle focus:border-ink focus:outline-none"
+              />
+              {errors.email && (
+                <p className="text-xs text-loss font-bold mt-1.5">{errors.email.message}</p>
+              )}
+            </div>
+
+            <div>
+              <label className="text-xs font-bold text-muted uppercase tracking-wider block mb-1.5">
+                Kata sandi
+              </label>
+              <div className="relative">
+                <input
+                  type={showPass ? "text" : "password"}
+                  autoComplete="current-password"
+                  placeholder="Masukkan kata sandi"
+                  {...register("password")}
+                  className="w-full h-12 pl-4 pr-12 rounded-2xl border border-line bg-canvas focus:bg-white text-sm text-ink placeholder:text-subtle focus:border-ink focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPass(!showPass)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full flex items-center justify-center text-muted hover:text-ink cursor-pointer"
+                  aria-label={showPass ? "Sembunyikan kata sandi" : "Tampilkan kata sandi"}
+                >
+                  {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+              {errors.password && (
+                <p className="text-xs text-loss font-bold mt-1.5">{errors.password.message}</p>
+              )}
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full h-12 rounded-full bg-lime hover:bg-lime-hover text-ink text-sm font-extrabold transition-all active:scale-[0.98] disabled:opacity-50 cursor-pointer mt-2"
+            >
+              {loading ? "Memproses..." : "Masuk sekarang"}
+            </button>
+          </form>
+
+          <p className="text-center text-sm text-muted mt-6">
+            Belum punya akun?{" "}
+            <Link href="/auth/register" className="font-bold text-ink hover:underline">
+              Daftar gratis
+            </Link>
+          </p>
         </div>
       </div>
     </div>

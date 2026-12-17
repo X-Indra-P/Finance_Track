@@ -3,9 +3,13 @@
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import DashboardClient from "@/components/dashboard/DashboardClient";
-import { getCurrentMonthRange, getPreviousMonthRange } from "@/lib/utils/date";
 
-export default async function DashboardPage() {
+interface PageProps {
+  searchParams: Promise<{ month?: string }>;
+}
+
+export default async function DashboardPage({ searchParams }: PageProps) {
+  const params = await searchParams;
   const supabase = await createClient();
 
   const {
@@ -14,8 +18,23 @@ export default async function DashboardPage() {
 
   if (!user) redirect("/auth/login");
 
-  const { start: monthStart, end: monthEnd } = getCurrentMonthRange();
-  const { start: prevStart, end: prevEnd } = getPreviousMonthRange();
+  const now = new Date();
+  let year = now.getFullYear();
+  let monthIdx = now.getMonth();
+
+  if (params.month && /^\d{4}-\d{2}$/.test(params.month)) {
+    const [y, m] = params.month.split("-").map(Number);
+    if (y >= 2000 && y <= 2100 && m >= 1 && m <= 12) {
+      year = y;
+      monthIdx = m - 1;
+    }
+  }
+
+  const selectedMonth = `${year}-${String(monthIdx + 1).padStart(2, "0")}`;
+  const monthStart = new Date(year, monthIdx, 1, 0, 0, 0).toISOString();
+  const monthEnd = new Date(year, monthIdx + 1, 0, 23, 59, 59, 999).toISOString();
+  const prevStart = new Date(year, monthIdx - 1, 1, 0, 0, 0).toISOString();
+  const prevEnd = new Date(year, monthIdx, 0, 23, 59, 59, 999).toISOString();
 
   // Fetch profile
   const { data: profile } = await supabase
@@ -24,7 +43,7 @@ export default async function DashboardPage() {
     .eq("id", user.id)
     .single();
 
-  // Fetch wallets
+  // Fetch active wallets
   const { data: wallets } = await supabase
     .from("wallets")
     .select("*")
@@ -32,7 +51,7 @@ export default async function DashboardPage() {
     .eq("is_active", true)
     .order("created_at", { ascending: true });
 
-  // Fetch this month's transactions
+  // Fetch selected month's transactions
   const { data: currentMonthTxs } = await supabase
     .from("transactions")
     .select("*, wallets(id,name,icon,color,type), categories(id,name,icon,color)")
@@ -59,14 +78,13 @@ export default async function DashboardPage() {
     .order("transaction_date", { ascending: false })
     .limit(7);
 
-  // Fetch yearly data for chart (Jan - Dec of current year)
-  const currentYear = new Date().getFullYear();
+  // Fetch yearly data for chart (Jan - Dec of selected year)
   const { data: yearlyTxs } = await supabase
     .from("transactions")
     .select("type, amount, transaction_date, note, categories(name)")
     .eq("user_id", user.id)
-    .gte("transaction_date", `${currentYear}-01-01T00:00:00Z`)
-    .lte("transaction_date", `${currentYear}-12-31T23:59:59Z`)
+    .gte("transaction_date", `${year}-01-01T00:00:00Z`)
+    .lte("transaction_date", `${year}-12-31T23:59:59Z`)
     .eq("status", "completed");
 
   return (
@@ -77,7 +95,7 @@ export default async function DashboardPage() {
       prevMonthTxs={prevMonthTxs ?? []}
       recentTxs={recentTxs ?? []}
       yearlyTxs={yearlyTxs ?? []}
+      selectedMonth={selectedMonth}
     />
   );
 }
-

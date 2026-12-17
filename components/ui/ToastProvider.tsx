@@ -135,36 +135,36 @@ export default function ToastProvider({ children }: { children: React.ReactNode 
         {toasts.map((toast) => (
           <div
             key={toast.id}
-            className="pointer-events-auto relative overflow-hidden bg-white rounded-2xl border border-slate-200 shadow-xl p-4 transition-all animate-in slide-in-from-bottom-3 duration-200"
+            className="pointer-events-auto relative overflow-hidden bg-ink text-white rounded-3xl shadow-xl p-4 transition-all animate-in slide-in-from-bottom-3 duration-200"
           >
             <div className="flex items-start gap-3">
               {toast.type === "success" && (
-                <div className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-100 flex items-center justify-center flex-shrink-0">
+                <div className="w-8 h-8 rounded-full bg-lime text-ink flex items-center justify-center flex-shrink-0">
                   <CheckCircle2 className="w-4 h-4" />
                 </div>
               )}
               {toast.type === "error" && (
-                <div className="w-8 h-8 rounded-xl bg-rose-50 text-rose-600 border border-rose-100 flex items-center justify-center flex-shrink-0">
+                <div className="w-8 h-8 rounded-full bg-loss text-white flex items-center justify-center flex-shrink-0">
                   <AlertCircle className="w-4 h-4" />
                 </div>
               )}
               {toast.type === "warning" && (
-                <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 border border-amber-100 flex items-center justify-center flex-shrink-0">
+                <div className="w-8 h-8 rounded-full bg-amber-400 text-ink flex items-center justify-center flex-shrink-0">
                   <AlertCircle className="w-4 h-4" />
                 </div>
               )}
               {toast.type === "info" && (
-                <div className="w-8 h-8 rounded-xl bg-sky-50 text-sky-600 border border-sky-100 flex items-center justify-center flex-shrink-0">
+                <div className="w-8 h-8 rounded-full bg-move text-white flex items-center justify-center flex-shrink-0">
                   <Info className="w-4 h-4" />
                 </div>
               )}
 
               <div className="flex-1 min-w-0 pt-0.5">
-                <p className="text-sm font-bold text-slate-900 font-display">
+                <p className="text-sm font-bold text-white font-display">
                   {toast.title}
                 </p>
                 {toast.message && (
-                  <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                  <p className="text-xs text-white/70 mt-0.5 leading-relaxed">
                     {toast.message}
                   </p>
                 )}
@@ -173,7 +173,7 @@ export default function ToastProvider({ children }: { children: React.ReactNode 
               <button
                 type="button"
                 onClick={() => removeToast(toast.id)}
-                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 transition-colors flex-shrink-0 cursor-pointer"
+                className="text-white/50 hover:text-white p-1 rounded-full hover:bg-white/10 transition-colors flex-shrink-0 cursor-pointer"
                 aria-label="Tutup notifikasi"
               >
                 <X className="w-4 h-4" />
@@ -181,16 +181,16 @@ export default function ToastProvider({ children }: { children: React.ReactNode 
             </div>
 
             {/* Bottom Progress Bar Timer */}
-            <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-slate-100">
+            <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-white/10">
               <div
                 className={`h-full animate-toast-timer ${
                   toast.type === "success"
-                    ? "bg-emerald-600"
+                    ? "bg-lime"
                     : toast.type === "error"
-                    ? "bg-rose-600"
+                    ? "bg-loss"
                     : toast.type === "warning"
-                    ? "bg-amber-600"
-                    : "bg-sky-600"
+                    ? "bg-amber-400"
+                    : "bg-move"
                 }`}
               />
             </div>

@@ -15,37 +15,48 @@ import {
 import {
   Eye,
   EyeOff,
-  TrendingUp,
   ArrowDownLeft,
   ArrowUpRight,
   Plus,
+  ChevronLeft,
   ChevronRight,
   Wallet,
-  Calendar,
   Landmark,
   Smartphone,
   Banknote,
-  ReceiptText,
-  Sparkles,
-  CheckCircle2,
+  TrendingUp,
   SlidersHorizontal,
   ArrowLeftRight,
   RotateCcw,
+  MoreHorizontal,
+  Pencil,
+  Trash2,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { Profile, Wallet as WalletType } from "@/types/database";
 import { format } from "date-fns";
 import { id as localeId } from "date-fns/locale";
+import { createClient } from "@/lib/supabase/client";
 import WalletModal from "@/components/wallets/WalletModal";
 import WalletTransferModal from "@/components/wallets/WalletTransferModal";
 import WalletAdjustmentModal from "@/components/wallets/WalletAdjustmentModal";
 import WalletResetModal from "@/components/wallets/WalletResetModal";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
+import Button from "@/components/ui/Button";
+import Chip from "@/components/ui/Chip";
+import EmptyState from "@/components/ui/EmptyState";
+import MonthPicker from "@/components/ui/MonthPicker";
+import CategoryBreakdown from "@/components/dashboard/CategoryBreakdown";
 import { useToast } from "@/components/ui/ToastProvider";
-import { createClient } from "@/lib/supabase/client";
-import { resetWalletBalance } from "@/lib/supabase/wallet-ops";
-import { isNonOperationalTransaction, isBalanceResetTransaction } from "@/lib/utils/transaction";
+import { useTransactionModal } from "@/components/transactions/TransactionModalProvider";
+import {
+  isNonOperationalTransaction,
+  isBalanceResetTransaction,
+  isBalanceAdjustmentTransaction,
+  isTransferTransaction,
+} from "@/lib/utils/transaction";
+import { getCategoryEmoji } from "@/lib/utils/category";
 
 interface Props {
   profile: Profile | null;
@@ -54,6 +65,7 @@ interface Props {
   prevMonthTxs: any[];
   recentTxs: any[];
   yearlyTxs: any[];
+  selectedMonth?: string;
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Ags", "Sep", "Okt", "Nov", "Des"];
@@ -83,6 +95,17 @@ function getWalletTypeLabel(type: WalletType["type"]) {
   return map[type] ?? type;
 }
 
+/** Pick readable text color (white/ink) for a solid background hex. */
+function readableOn(hex?: string | null) {
+  const fallback = "#111413";
+  const color = hex && /^#([0-9a-f]{6})$/i.test(hex) ? hex : fallback;
+  const r = parseInt(color.slice(1, 3), 16);
+  const g = parseInt(color.slice(3, 5), 16);
+  const b = parseInt(color.slice(5, 7), 16);
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return { bg: color, text: luminance > 0.62 ? "#111413" : "#FFFFFF" };
+}
+
 export default function DashboardClient({
   profile,
   wallets,
@@ -90,28 +113,91 @@ export default function DashboardClient({
   prevMonthTxs,
   recentTxs,
   yearlyTxs,
+  selectedMonth,
 }: Props) {
+  const router = useRouter();
+  const supabase = createClient();
+  const { showSuccess, showError, setGlobalLoading } = useToast();
   const [balanceVisible, setBalanceVisible] = useState(true);
+  const { openTransactionModal, openEditTransactionModal } = useTransactionModal();
   const [txFilter, setTxFilter] = useState<"all" | "income" | "expense">("all");
   const [chartView, setChartView] = useState<"monthly" | "quarterly">("monthly");
 
   // Modals state
-  const router = useRouter();
-  const supabase = createClient();
-  const { showSuccess, showError, setGlobalLoading } = useToast();
   const [isWalletModalOpen, setIsWalletModalOpen] = useState(false);
+  const [editingWallet, setEditingWallet] = useState<WalletType | null>(null);
+  const [walletToDelete, setWalletToDelete] = useState<WalletType | null>(null);
+  const [isDeletingWallet, setIsDeletingWallet] = useState(false);
   const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
   const [transferSourceWalletId, setTransferSourceWalletId] = useState("");
   const [isAdjustmentModalOpen, setIsAdjustmentModalOpen] = useState(false);
   const [selectedWalletForAdjustment, setSelectedWalletForAdjustment] = useState<WalletType | null>(null);
   const [isResetModalOpen, setIsResetModalOpen] = useState(false);
-  const [walletToReset, setWalletToReset] = useState<WalletType | null>(null);
-  const [isResettingWallet, setIsResettingWallet] = useState(false);
+  const [resetWalletId, setResetWalletId] = useState("");
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [txToDelete, setTxToDelete] = useState<any | null>(null);
+  const [isDeletingTx, setIsDeletingTx] = useState(false);
 
-  const handleQuickResetConfirm = async () => {
-    if (!walletToReset) return;
-    setIsResettingWallet(true);
+  const handleDeleteTxConfirm = async () => {
+    if (!txToDelete) return;
+    setIsDeletingTx(true);
     setGlobalLoading(true);
+
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { error } = await (supabase as any)
+        .from("transactions")
+        .delete()
+        .eq("id", txToDelete.id);
+
+      setIsDeletingTx(false);
+      setGlobalLoading(false);
+
+      if (!error) {
+        showSuccess(
+          "Transaksi Dihapus",
+          `Catatan "${txToDelete.note || txToDelete.categories?.name || "Transaksi"}" berhasil dihapus dan saldo diperbarui.`
+        );
+        setTxToDelete(null);
+        router.refresh();
+      } else {
+        showError("Gagal Menghapus Transaksi", error.message || "Silakan coba lagi.");
+      }
+    } catch (err: unknown) {
+      setIsDeletingTx(false);
+      setGlobalLoading(false);
+      const msg = err instanceof Error ? err.message : "Terjadi kesalahan.";
+      showError("Gagal Menghapus", msg);
+    }
+  };
+
+  const [dateLabel, setDateLabel] = useState("");
+
+  useEffect(() => {
+    setDateLabel(format(new Date(), "EEEE, d MMMM yyyy", { locale: localeId }));
+  }, []);
+
+  const activeMonthStr = useMemo(() => {
+    if (selectedMonth && /^\d{4}-\d{2}$/.test(selectedMonth)) return selectedMonth;
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  }, [selectedMonth]);
+
+  const monthYearLabel = useMemo(() => {
+    const [y, m] = activeMonthStr.split("-").map(Number);
+    return format(new Date(y, m - 1, 1), "MMMM yyyy", { locale: localeId });
+  }, [activeMonthStr]);
+
+  const handleMonthChange = (nextStr: string) => {
+    setGlobalLoading(true);
+    router.push(`/?month=${nextStr}`);
+  };
+
+  const handleDeleteWalletConfirm = async () => {
+    if (!walletToDelete) return;
+    setIsDeletingWallet(true);
+    setGlobalLoading(true);
+
     try {
       let uid = profile?.id;
       if (!uid) {
@@ -122,46 +208,53 @@ export default function DashboardClient({
         uid = user.id;
       }
 
-      await resetWalletBalance(supabase, {
-        walletId: walletToReset.id,
-        currentBalance: walletToReset.balance || 0,
-        userId: uid,
-        walletName: walletToReset.name,
-      });
+      // Try hard delete first (succeeds if no transactions reference this wallet)
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { error: delError } = await (supabase as any)
+        .from("wallets")
+        .delete()
+        .eq("id", walletToDelete.id)
+        .eq("user_id", uid);
 
-      setIsResettingWallet(false);
+      if (delError) {
+        // Fallback: archive wallet so historical transactions remain intact
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const { error: archiveError } = await (supabase as any)
+          .from("wallets")
+          .update({ is_active: false })
+          .eq("id", walletToDelete.id)
+          .eq("user_id", uid);
+
+        if (archiveError) throw new Error(archiveError.message);
+
+        showSuccess(
+          "Dompet Dinonaktifkan",
+          `Dompet "${walletToDelete.name}" diarsipkan agar riwayat transaksi lama tetap aman.`
+        );
+      } else {
+        showSuccess("Dompet Dihapus", `Dompet "${walletToDelete.name}" berhasil dihapus.`);
+      }
+
+      setIsDeletingWallet(false);
       setGlobalLoading(false);
-      showSuccess(
-        "Saldo Berhasil Direset!",
-        `Saldo ${walletToReset.name} kini telah dikembalikan menjadi Rp 0.`
-      );
-      setWalletToReset(null);
+      setWalletToDelete(null);
       router.refresh();
     } catch (err: unknown) {
-      setIsResettingWallet(false);
+      setIsDeletingWallet(false);
       setGlobalLoading(false);
-      const msg = err instanceof Error ? err.message : "Terjadi kesalahan saat mereset saldo.";
-      showError("Gagal Mereset Saldo", msg);
+      const msg = err instanceof Error ? err.message : "Gagal menghapus dompet.";
+      showError("Gagal Menghapus Dompet", msg);
     }
   };
 
-  const [dateLabel, setDateLabel] = useState("");
-  const [monthYear, setMonthYear] = useState("");
-
-  useEffect(() => {
-    const now = new Date();
-    setDateLabel(format(now, "EEEE, d MMMM yyyy", { locale: localeId }));
-    setMonthYear(format(now, "MMMM yyyy", { locale: localeId }));
-  }, []);
-
   /* ── Display user name ── */
-  const userName = useMemo(() => {
-    if (!profile?.full_name) return "Sobat DompetKu";
-    const trimmed = profile.full_name.trim();
-    return trimmed.length > 1 ? trimmed : "Sobat DompetKu";
+  const firstName = useMemo(() => {
+    const full = profile?.full_name?.trim();
+    if (!full || full.length < 2) return "Sobat";
+    return full.split(" ")[0];
   }, [profile]);
 
-  /* ── Computed stats (Excludes internal wallet-to-wallet transfers) ── */
+  /* ── Computed stats (excludes transfers, balance adjustments & resets) ── */
   const totalBalance = wallets.reduce((s, w) => s + (w.balance || 0), 0);
 
   const { totalIncome, totalExpense } = useMemo(() => {
@@ -195,13 +288,13 @@ export default function DashboardClient({
   const savingsRatioNum = totalIncome > 0 ? Math.max(0, (cashflow / totalIncome) * 100) : 0;
   const savingsRatio = savingsRatioNum.toFixed(0);
 
-  /* ── Yearly chart data (Excludes internal wallet transfers) ── */
+  /* ── Yearly chart data (excludes non-operational transactions) ── */
   const chartData = useMemo(() => {
     if (chartView === "monthly") {
       const monthly: Record<number, { income: number; expense: number }> = {};
       for (let m = 0; m < 12; m++) monthly[m] = { income: 0, expense: 0 };
       yearlyTxs.forEach((t) => {
-        if (isNonOperationalTransaction(t)) return; // Exclude internal transfers & balance resets
+        if (isNonOperationalTransaction(t)) return;
         const m = new Date(t.transaction_date).getMonth();
         if (t.type === "income") monthly[m].income += t.amount / 1_000_000;
         else monthly[m].expense += t.amount / 1_000_000;
@@ -211,26 +304,25 @@ export default function DashboardClient({
         Pemasukan: parseFloat(monthly[i].income.toFixed(2)),
         Pengeluaran: parseFloat(monthly[i].expense.toFixed(2)),
       }));
-    } else {
-      const quarters = [
-        { name: "Q1 (Jan-Mar)", income: 0, expense: 0 },
-        { name: "Q2 (Apr-Jun)", income: 0, expense: 0 },
-        { name: "Q3 (Jul-Sep)", income: 0, expense: 0 },
-        { name: "Q4 (Okt-Des)", income: 0, expense: 0 },
-      ];
-      yearlyTxs.forEach((t) => {
-        if (isNonOperationalTransaction(t)) return; // Exclude internal transfers & balance resets
-        const m = new Date(t.transaction_date).getMonth();
-        const qIdx = Math.floor(m / 3);
-        if (t.type === "income") quarters[qIdx].income += t.amount / 1_000_000;
-        else quarters[qIdx].expense += t.amount / 1_000_000;
-      });
-      return quarters.map((q) => ({
-        name: q.name,
-        Pemasukan: parseFloat(q.income.toFixed(2)),
-        Pengeluaran: parseFloat(q.expense.toFixed(2)),
-      }));
     }
+    const quarters = [
+      { name: "Q1", income: 0, expense: 0 },
+      { name: "Q2", income: 0, expense: 0 },
+      { name: "Q3", income: 0, expense: 0 },
+      { name: "Q4", income: 0, expense: 0 },
+    ];
+    yearlyTxs.forEach((t) => {
+      if (isNonOperationalTransaction(t)) return;
+      const m = new Date(t.transaction_date).getMonth();
+      const qIdx = Math.floor(m / 3);
+      if (t.type === "income") quarters[qIdx].income += t.amount / 1_000_000;
+      else quarters[qIdx].expense += t.amount / 1_000_000;
+    });
+    return quarters.map((q) => ({
+      name: q.name,
+      Pemasukan: parseFloat(q.income.toFixed(2)),
+      Pengeluaran: parseFloat(q.expense.toFixed(2)),
+    }));
   }, [yearlyTxs, chartView]);
 
   /* ── Filtered recent transactions ── */
@@ -239,681 +331,552 @@ export default function DashboardClient({
     return recentTxs.filter((t) => t.type === txFilter);
   }, [recentTxs, txFilter]);
 
+  const mask = (value: string) => (balanceVisible ? value : "Rp ••••••");
+
+  const openTransfer = (sourceId: string) => {
+    setTransferSourceWalletId(sourceId);
+    setIsTransferModalOpen(true);
+  };
+
   return (
-    <div className="space-y-7 pb-10">
-      {/* ── Page Header ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <span className="text-xs font-semibold text-slate-500 block mb-1">
-            {dateLabel || "Memuat tanggal..."}
-          </span>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 font-display tracking-tight">
-            Halo, {userName}
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-            Ringkasan saldo akun, pemasukan, pengeluaran, dan arus kas bulan ini.
+    <div className="space-y-6 sm:space-y-8 animate-rise-in">
+      {/* ── Header ── */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div className="min-w-0">
+          <p className="text-xs sm:text-sm font-medium text-muted capitalize">
+            {dateLabel || "\u00A0"}
           </p>
+          <h1 className="text-3xl sm:text-4xl font-extrabold text-ink font-display tracking-tight mt-1 truncate">
+            Halo, {firstName}
+          </h1>
         </div>
+        <div className="flex items-center justify-between sm:justify-end gap-2 flex-shrink-0">
+          {/* Month Picker Popover */}
+          <MonthPicker
+            value={activeMonthStr}
+            onChange={handleMonthChange}
+            showStepArrows
+            align="right"
+          />
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-2 px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs sm:text-sm font-semibold text-slate-700 shadow-xs">
-            <Calendar className="w-3.5 h-3.5 text-emerald-700" />
-            <span>{monthYear || "Bulan Ini"}</span>
-          </div>
-
-          {/* Quick Transfer Button in Header */}
-          {wallets.length >= 2 && (
-            <button
-              type="button"
-              onClick={() => {
-                setTransferSourceWalletId(wallets[0]?.id || "");
-                setIsTransferModalOpen(true);
-              }}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-800 text-xs sm:text-sm font-semibold shadow-xs transition-all active:scale-[0.99] cursor-pointer"
-            >
-              <ArrowLeftRight className="w-3.5 h-3.5 text-sky-700" />
-              Transfer Saldo
-            </button>
-          )}
-
-          <Link
-            href="/transactions/new"
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-semibold shadow-xs transition-all active:scale-[0.99]"
-          >
-            <Plus className="w-4 h-4" />
-            Catat Transaksi
-          </Link>
+          <Button onClick={() => openTransactionModal()} size="md" className="md:hidden">
+            <Plus className="w-4 h-4 stroke-[2.5]" />
+            Catat
+          </Button>
         </div>
       </div>
 
-      {/* ── Top 3 Metric Cards (Modern Emerald Financial System) ── */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
-        {/* 1. Total Consolidated Balance */}
-        <div className="bg-white border border-slate-200/90 rounded-2xl p-5 sm:p-6 shadow-xs flex flex-col justify-between relative overflow-hidden group hover:border-slate-300 transition-all">
-          <div className="flex items-center justify-between mb-3">
-            <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center text-slate-700">
-                <Wallet className="w-4 h-4" />
-              </div>
-              <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                Total Saldo Terkonsolidasi
-              </span>
+      {/* ── Hero: Balance + Cashflow ── */}
+      <div className="grid grid-cols-1 lg:grid-cols-5 gap-4 sm:gap-5">
+        {/* Balance (ink) */}
+        <section
+          aria-label="Total saldo"
+          className="lg:col-span-3 rounded-[2rem] bg-ink text-white p-6 sm:p-8 flex flex-col justify-between min-h-[280px]"
+        >
+          <div className="flex items-start justify-between">
+            <div>
+              <p className="text-sm font-medium text-white/60">Total saldo kamu</p>
+              <p className="text-xs text-white/40 mt-0.5">
+                dari {wallets.length} dompet aktif
+              </p>
             </div>
             <button
+              type="button"
               onClick={() => setBalanceVisible(!balanceVisible)}
-              className="text-slate-400 hover:text-slate-700 p-1 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
-              aria-label="Toggle sensor saldo"
+              className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors cursor-pointer"
+              aria-label={balanceVisible ? "Sembunyikan saldo" : "Tampilkan saldo"}
             >
               {balanceVisible ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
             </button>
           </div>
 
-          <div className="my-1">
-            <div className="text-2xl sm:text-3xl font-extrabold font-display text-slate-900 tracking-tight tabular-nums">
-              {balanceVisible ? formatRupiah(totalBalance) : "Rp ••••••••"}
-            </div>
-          </div>
+          <p className="text-4xl sm:text-5xl lg:text-6xl font-extrabold font-display tracking-tight tabular-nums my-6 break-words">
+            {mask(formatRupiah(totalBalance))}
+          </p>
 
-          <div className="flex items-center gap-1.5 text-xs text-slate-500 mt-2">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-            <span>Mencakup {wallets.length} akun dompet aktif</span>
-          </div>
-        </div>
-
-        {/* 2. Monthly Income (Mint Container #ECFDF5) */}
-        <div className="bg-[#ECFDF5] border border-[#A7F3D0] rounded-2xl p-5 sm:p-6 shadow-xs flex flex-col justify-between relative overflow-hidden group hover:shadow-sm transition-all">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-[11px] font-bold text-emerald-800 uppercase tracking-wider flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-emerald-600 inline-block" />
-              Pemasukan Bulan Ini
-            </span>
-            <div className="w-8 h-8 rounded-full bg-white shadow-xs border border-emerald-200/80 flex items-center justify-center text-emerald-700">
-              <ArrowDownLeft className="w-4 h-4" />
-            </div>
-          </div>
-
-          <div className="my-1">
-            <div className="text-2xl sm:text-3xl font-extrabold font-display text-emerald-800 tracking-tight tabular-nums">
-              +{formatRupiah(totalIncome)}
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between text-xs text-emerald-700 mt-2">
-            <span>Gaji &amp; Hasil Investasi</span>
-            {incomeChange !== 0 && (
-              <span className="inline-flex items-center gap-0.5 font-bold px-2 py-0.5 rounded-full bg-white/80 border border-emerald-200 text-emerald-800 text-[11px]">
-                {incomeChange > 0 ? "↑" : "↓"} {Math.abs(incomeChange)}% vs lalu
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* 3. Monthly Expense (Rose Container #FEF2F2) */}
-        <div className="bg-[#FEF2F2] border border-[#FECACA] rounded-2xl p-5 sm:p-6 shadow-xs flex flex-col justify-between relative overflow-hidden group hover:shadow-sm transition-all">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-[11px] font-bold text-rose-800 uppercase tracking-wider flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-rose-600 inline-block" />
-              Pengeluaran Bulan Ini
-            </span>
-            <div className="w-8 h-8 rounded-full bg-white shadow-xs border border-rose-200/80 flex items-center justify-center text-rose-700">
-              <ArrowUpRight className="w-4 h-4" />
-            </div>
-          </div>
-
-          <div className="my-1">
-            <div className="text-2xl sm:text-3xl font-extrabold font-display text-rose-800 tracking-tight tabular-nums">
-              -{formatRupiah(totalExpense)}
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between text-xs text-rose-700 mt-2">
-            <span>Total pengeluaran tercatat</span>
-            {expenseChange !== 0 && (
-              <span className="inline-flex items-center gap-0.5 font-bold px-2 py-0.5 rounded-full bg-white/80 border border-rose-200 text-rose-800 text-[11px]">
-                {expenseChange > 0 ? "↑" : "↓"} {Math.abs(expenseChange)}% vs lalu
-              </span>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* ── Chart & Financial Analysis Section ── */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        {/* Left: Bar Chart Container */}
-        <div className="lg:col-span-2 bg-white border border-slate-200/90 rounded-2xl p-5 sm:p-6 shadow-xs flex flex-col justify-between">
-          <div>
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 border-b border-slate-100">
-              <div>
-                <div className="flex items-center gap-2">
-                  <div className="w-7 h-7 rounded-lg bg-emerald-50 flex items-center justify-center text-emerald-700">
-                    <TrendingUp className="w-4 h-4" />
-                  </div>
-                  <h3 className="text-sm sm:text-base font-bold text-slate-900 font-display">
-                    Statistik Arus Kas &amp; Analisis Keuangan
-                  </h3>
-                </div>
-                <p className="text-xs text-slate-500 mt-0.5 ml-9">
-                  Perbandingan pemasukan, pengeluaran, dan tren per periode
-                </p>
-              </div>
-
-              {/* View Switcher Pills */}
-              <div className="flex items-center gap-2">
-                <div className="flex p-0.5 rounded-lg bg-slate-100 text-xs font-semibold border border-slate-200/60">
-                  <button
-                    type="button"
-                    onClick={() => setChartView("monthly")}
-                    className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${chartView === "monthly"
-                        ? "bg-white text-slate-900 shadow-xs"
-                        : "text-slate-600 hover:text-slate-900"
-                      }`}
-                  >
-                    Per Bulan
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setChartView("quarterly")}
-                    className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${chartView === "quarterly"
-                        ? "bg-white text-slate-900 shadow-xs"
-                        : "text-slate-600 hover:text-slate-900"
-                      }`}
-                  >
-                    Kuartal
-                  </button>
-                </div>
-                <span className="text-[11px] text-slate-400 hidden sm:inline-block">
-                  Satuan: Jt Rp
+          <div className="grid grid-cols-2 gap-3">
+            <div className="rounded-3xl bg-white/10 p-4">
+              <div className="flex items-center gap-2 text-xs font-bold text-lime">
+                <span className="w-6 h-6 rounded-full bg-lime text-ink flex items-center justify-center">
+                  <ArrowDownLeft className="w-3.5 h-3.5" />
                 </span>
+                Pemasukan
               </div>
-            </div>
-
-            {/* 3 Metric Summary Boxes */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 my-4">
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-100/90">
-                <span className="text-[11px] text-slate-500 block mb-0.5">Rata-rata Pemasukan/Bln</span>
-                <span className="text-base font-bold font-display text-emerald-700 tabular-nums">
-                  {formatRupiah(totalIncome)}
-                </span>
-                <span className="text-[10px] text-slate-400 block mt-0.5">Konsisten dari gaji &amp; investasi</span>
-              </div>
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-100/90">
-                <span className="text-[11px] text-slate-500 block mb-0.5">Rata-rata Pengeluaran/Bln</span>
-                <span className="text-base font-bold font-display text-rose-700 tabular-nums">
-                  {formatRupiah(totalExpense)}
-                </span>
-                <span className="text-[10px] text-slate-400 block mt-0.5">Terkendali di bawah budget</span>
-              </div>
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-100/90">
-                <span className="text-[11px] text-slate-500 block mb-0.5">Rata-rata Tabungan/Bln</span>
-                <span className="text-base font-bold font-display text-slate-900 tabular-nums">
-                  {savingsRatio}%
-                </span>
-                <span className="text-[10px] text-slate-400 block mt-0.5">
-                  Surplus Rp {formatRupiah(cashflow).replace("Rp ", "")}/bln
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* Bar Chart Container */}
-          <div className="mt-2 w-full">
-            <ResponsiveContainer width="100%" height={210}>
-              <BarChart data={chartData} barGap={3} margin={{ top: 10, right: 10, left: -15, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                <XAxis dataKey="name" tick={{ fontSize: 11, fill: "#64748b" }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 11, fill: "#64748b" }} axisLine={false} tickLine={false} width={35} />
-                <Tooltip
-                  contentStyle={{
-                    borderRadius: 12,
-                    border: "1px solid #e2e8f0",
-                    fontSize: 12,
-                    boxShadow: "0 4px 6px -1px rgba(15, 23, 42, 0.08)",
-                  }}
-                  formatter={(v) => [`${v} juta`, ""]}
-                />
-                <Bar dataKey="Pemasukan" fill="#047857" radius={[4, 4, 0, 0]} maxBarSize={24} />
-                <Bar dataKey="Pengeluaran" fill="#ef4444" radius={[4, 4, 0, 0]} maxBarSize={24} />
-              </BarChart>
-            </ResponsiveContainer>
-
-            {/* Visual Legend */}
-            <div className="flex items-center justify-center gap-6 mt-2 pt-2 border-t border-slate-100 text-xs text-slate-600 font-medium">
-              <div className="flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded-xs bg-[#047857]" />
-                <span>Pemasukan</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded-xs bg-[#ef4444]" />
-                <span>Pengeluaran</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Right: Cashflow Summary Card */}
-        <div className="bg-white border border-slate-200/90 rounded-2xl p-5 sm:p-6 shadow-xs flex flex-col justify-between">
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="w-9 h-9 rounded-xl bg-slate-100 flex items-center justify-center text-slate-700">
-                <TrendingUp className="w-4 h-4" />
-              </div>
-              <span
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold ${cashflow >= 0
-                    ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
-                    : "bg-rose-50 text-rose-800 border border-rose-200"
-                  }`}
-              >
-                {cashflow >= 0 ? "Surplus Kas" : "Defisit Kas"}
-              </span>
-            </div>
-
-            <div>
-              <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider mb-1">
-                Selisih Bersih (Cashflow)
+              <p className="text-lg sm:text-xl font-extrabold font-display tabular-nums mt-2 break-words">
+                {mask(formatRupiah(totalIncome))}
               </p>
-              <div
-                className={`text-2xl sm:text-3xl font-extrabold font-display tracking-tight tabular-nums ${cashflow >= 0 ? "text-emerald-700" : "text-rose-700"
-                  }`}
-              >
-                {cashflow >= 0 ? "+" : ""}{formatRupiah(cashflow)}
-              </div>
+              {incomeChange !== 0 && (
+                <p className="text-[11px] text-white/50 mt-0.5">
+                  {incomeChange > 0 ? "▲" : "▼"} {Math.abs(incomeChange)}% dari bulan lalu
+                </p>
+              )}
             </div>
-
-            {/* Income & Expense Breakdown Mini Box */}
-            <div className="grid grid-cols-2 gap-2 p-3 rounded-xl bg-slate-50 border border-slate-100 text-xs">
-              <div>
-                <span className="text-[10px] font-semibold text-slate-400 block uppercase">Pemasukan</span>
-                <span className="font-bold text-emerald-700 tabular-nums">+{formatRupiah(totalIncome)}</span>
+            <div className="rounded-3xl bg-white/10 p-4">
+              <div className="flex items-center gap-2 text-xs font-bold text-white/80">
+                <span className="w-6 h-6 rounded-full bg-loss text-white flex items-center justify-center">
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </span>
+                Pengeluaran
               </div>
-              <div>
-                <span className="text-[10px] font-semibold text-slate-400 block uppercase">Pengeluaran</span>
-                <span className="font-bold text-rose-700 tabular-nums">-{formatRupiah(totalExpense)}</span>
-              </div>
-            </div>
-
-            {/* Savings Ratio Indicator */}
-            <div className="pt-3 border-t border-slate-100 space-y-2">
-              <div className="flex justify-between items-center text-xs">
-                <span className="font-semibold text-slate-700">Rasio Tabungan Bulan Ini:</span>
-                <span className="font-bold text-emerald-700">{savingsRatio}%</span>
-              </div>
-
-              {/* Progress bar */}
-              <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
-                <div
-                  className="h-full bg-emerald-600 rounded-full transition-all duration-500"
-                  style={{ width: `${Math.min(savingsRatioNum, 100)}%` }}
-                />
-              </div>
-
-              <div className="flex justify-between text-[11px] text-slate-400">
-                <span>Target Ideal</span>
-                <span className="font-semibold text-slate-600">≥ 20%</span>
-              </div>
+              <p className="text-lg sm:text-xl font-extrabold font-display tabular-nums mt-2 break-words">
+                {mask(formatRupiah(totalExpense))}
+              </p>
+              {expenseChange !== 0 && (
+                <p className="text-[11px] text-white/50 mt-0.5">
+                  {expenseChange > 0 ? "▲" : "▼"} {Math.abs(expenseChange)}% dari bulan lalu
+                </p>
+              )}
             </div>
           </div>
+        </section>
 
-          {/* Contextual Financial Tip */}
-          <div className="mt-5 p-3 rounded-xl bg-slate-50 border border-slate-200/70 text-xs text-slate-700 leading-relaxed flex items-start gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-700 flex-shrink-0 mt-0.5" />
-            <p className="text-[11px]">
+        {/* Cashflow (lime) */}
+        <section
+          aria-label="Arus kas periode ini"
+          className="lg:col-span-2 rounded-[2rem] bg-lime text-ink p-6 sm:p-8 flex flex-col justify-between"
+        >
+          <div>
+            <p className="text-sm font-bold text-ink/70 capitalize">
+              Arus kas · {monthYearLabel}
+            </p>
+            <p className="text-3xl sm:text-4xl font-extrabold font-display tracking-tight tabular-nums mt-2 break-words">
+              {mask(`${cashflow >= 0 ? "+" : "-"}${formatRupiah(Math.abs(cashflow))}`)}
+            </p>
+            <p className="text-sm text-ink/70 mt-1">
               {cashflow >= 0
-                ? "Arus kas bulan ini dalam kondisi surplus. Anda dapat menyisihkan dana ke tabungan atau investasi."
-                : "Pengeluaran bulan ini melebihi pemasukan. Pertimbangkan untuk membatasi pengeluaran non-prioritas."}
+                ? "Pemasukan masih lebih besar dari pengeluaran 👍"
+                : "Pengeluaran lebih besar dari pemasukan, yuk dikurangi"}
             </p>
           </div>
-        </div>
+
+          <div className="mt-8">
+            <div className="flex items-center justify-between text-sm font-bold">
+              <span>Rasio tabungan</span>
+              <span className="tabular-nums">{savingsRatio}%</span>
+            </div>
+            <div
+              className="mt-2 h-3 rounded-full bg-ink/10 overflow-hidden"
+              role="progressbar"
+              aria-valuenow={Math.round(savingsRatioNum)}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label="Rasio tabungan bulan ini"
+            >
+              <div
+                className="h-full bg-ink rounded-full transition-all duration-500"
+                style={{ width: `${Math.min(savingsRatioNum, 100)}%` }}
+              />
+            </div>
+            <p className="text-xs text-ink/60 mt-2">Target sehat: minimal 20% dari pemasukan</p>
+          </div>
+        </section>
       </div>
 
-      {/* ── Wallets Section ── */}
-      <div>
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3.5">
-          <div>
-            <h2 className="text-base sm:text-lg font-bold text-slate-900 font-display flex items-center gap-2">
-              <Wallet className="w-4 h-4 text-emerald-700" />
-              Dompet Saya
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Distribusi dana pada akun bank, dompet digital, dan kas tunai
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
-            {wallets.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setIsResetModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-800 hover:bg-rose-100 text-xs font-semibold transition-all shadow-xs cursor-pointer"
-              >
-                <RotateCcw className="w-3.5 h-3.5 text-rose-700" />
-                Reset Saldo
-              </button>
-            )}
+      {/* ── Wallets ── */}
+      <section aria-label="Dompet saya">
+        <div className="flex items-center justify-between gap-3 mb-4">
+          <h2 className="text-xl sm:text-2xl font-extrabold text-ink font-display tracking-tight">
+            Dompet saya
+          </h2>
+          <div className="flex items-center gap-2">
             {wallets.length >= 2 && (
-              <button
-                type="button"
-                onClick={() => {
-                  setTransferSourceWalletId(wallets[0]?.id || "");
-                  setIsTransferModalOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-sky-200 bg-sky-50 text-sky-800 hover:bg-sky-100 text-xs font-semibold transition-all shadow-xs cursor-pointer"
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => openTransfer(wallets[0]?.id || "")}
               >
-                <ArrowLeftRight className="w-3.5 h-3.5 text-sky-700" />
-                Transfer Antar Dompet
-              </button>
+                <ArrowLeftRight className="w-3.5 h-3.5" />
+                Transfer
+              </Button>
             )}
-            <button
-              type="button"
-              onClick={() => setIsWalletModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition-all shadow-xs cursor-pointer"
+            <Button
+              variant="dark"
+              size="sm"
+              onClick={() => {
+                setEditingWallet(null);
+                setIsWalletModalOpen(true);
+              }}
             >
-              <Plus className="w-3.5 h-3.5" /> Tambah Dompet
-            </button>
+              <Plus className="w-3.5 h-3.5" />
+              Tambah
+            </Button>
           </div>
         </div>
 
         {wallets.length === 0 ? (
-          <div className="bg-white border border-dashed border-slate-300 rounded-2xl p-8 sm:p-12 text-center text-slate-400">
-            <div className="w-12 h-12 rounded-2xl bg-emerald-50 border border-emerald-100 flex items-center justify-center mx-auto mb-3">
-              <Wallet className="w-6 h-6 text-emerald-700" />
-            </div>
-            <p className="text-base font-bold text-slate-900 font-display">Belum Ada Dompet Aktif</p>
-            <p className="text-xs sm:text-sm text-slate-500 mt-1 mb-5 max-w-[440px] mx-auto leading-relaxed">
-              Tambahkan rekening bank, e-wallet, atau uang tunai Anda untuk mulai mencatat dan memantau arus kas secara real-time.
-            </p>
-            <button
-              type="button"
-              onClick={() => setIsWalletModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition-all active:scale-[0.99] cursor-pointer shadow-xs"
-            >
-              <Plus className="w-3.5 h-3.5" /> Tambah Dompet Pertama
-            </button>
+          <div className="rounded-3xl bg-white border border-line">
+            <EmptyState
+              emoji="👛"
+              title="Belum ada dompet"
+              description="Tambahkan rekening bank, e-wallet, atau uang tunai untuk mulai mencatat."
+              action={
+                <Button variant="dark" onClick={() => setIsWalletModalOpen(true)}>
+                  <Plus className="w-4 h-4" />
+                  Tambah dompet pertama
+                </Button>
+              }
+            />
           </div>
         ) : (
-          <div
-            className={`grid gap-4 ${wallets.length === 1
-                ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
-                : wallets.length === 2
-                  ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
-                  : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4"
-              }`}
-          >
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {wallets.map((wallet) => {
               const IconComp = getWalletIcon(wallet.type);
+              const { bg, text } = readableOn(wallet.color);
+              const menuOpen = openMenuId === wallet.id;
               return (
-                <div
+                <article
                   key={wallet.id}
-                  className="bg-white border border-slate-200/90 rounded-2xl p-4.5 shadow-xs hover:border-emerald-300 hover:shadow-md transition-all flex flex-col justify-between h-[156px] group relative"
+                  className="relative rounded-[1.75rem] p-5 min-h-[170px] flex flex-col justify-between"
+                  style={{ backgroundColor: bg, color: text }}
                 >
-                  <div className="flex items-center justify-between">
-                    <div
-                      className="w-10 h-10 rounded-xl flex items-center justify-center text-white shadow-xs"
-                      style={{ backgroundColor: wallet.color || "#047857" }}
-                    >
-                      <IconComp className="w-5 h-5" />
+                  <div className="flex items-start justify-between">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0"
+                        style={{ backgroundColor: "rgba(255,255,255,0.18)" }}
+                      >
+                        <IconComp className="w-5 h-5" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="font-bold font-display text-base truncate">{wallet.name}</p>
+                        <p className="text-xs opacity-70">{getWalletTypeLabel(wallet.type)}</p>
+                      </div>
                     </div>
 
-                    <div className="flex items-center gap-1">
-                      {/* Reset Saldo Button */}
+                    <div className="relative">
                       <button
                         type="button"
-                        disabled={(wallet.balance || 0) === 0}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setWalletToReset(wallet);
-                        }}
-                        className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-slate-400 disabled:cursor-not-allowed transition-colors cursor-pointer"
-                        title={(wallet.balance || 0) === 0 ? "Saldo sudah Rp 0" : "Reset Saldo ke Rp 0"}
-                        aria-label="Reset Saldo"
+                        onClick={() => setOpenMenuId(menuOpen ? null : wallet.id)}
+                        className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-white/20 transition-colors cursor-pointer"
+                        aria-label={`Aksi untuk ${wallet.name}`}
+                        aria-expanded={menuOpen}
                       >
-                        <RotateCcw className="w-3.5 h-3.5" />
+                        <MoreHorizontal className="w-5 h-5" />
                       </button>
 
-                      {/* Koreksi Saldo Button */}
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSelectedWalletForAdjustment(wallet);
-                          setIsAdjustmentModalOpen(true);
-                        }}
-                        className="p-1 rounded-lg text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 transition-colors cursor-pointer"
-                        title="Koreksi / Sesuaikan Saldo"
-                        aria-label="Koreksi Saldo"
-                      >
-                        <SlidersHorizontal className="w-3.5 h-3.5" />
-                      </button>
-
-                      <span className="text-[10px] font-bold text-slate-600 px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200/70 uppercase tracking-wider">
-                        {getWalletTypeLabel(wallet.type)}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="my-1">
-                    <p className="font-display font-bold text-base text-slate-900 truncate">
-                      {wallet.name}
-                    </p>
-                    <p className="text-[11px] text-slate-400 truncate">
-                      {wallet.type === "bank"
-                        ? "Rekening Bank Utama"
-                        : wallet.type === "e_wallet"
-                          ? "Dompet Digital Harian"
-                          : wallet.type === "cash"
-                            ? "Uang Tunai Fisik"
-                            : "Akun Investasi"}
-                    </p>
-                  </div>
-
-                  <div className="pt-2 border-t border-slate-100 flex items-baseline justify-between">
-                    <span className="text-[11px] text-slate-400">Saldo</span>
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold font-display tabular-nums text-base text-slate-900">
-                        {balanceVisible ? formatRupiah(wallet.balance) : "Rp ••••••••"}
-                      </span>
-                      {wallets.length >= 2 && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setTransferSourceWalletId(wallet.id);
-                            setIsTransferModalOpen(true);
-                          }}
-                          className="text-[11px] font-semibold text-sky-700 hover:text-sky-900 hover:underline cursor-pointer"
-                          title="Transfer dari akun ini"
-                        >
-                          Transfer ↗
-                        </button>
+                      {menuOpen && (
+                        <>
+                          <div className="fixed inset-0 z-30" onClick={() => setOpenMenuId(null)} />
+                          <div className="absolute right-0 top-10 z-40 w-52 bg-white text-ink border border-line rounded-3xl shadow-xl p-1.5 animate-in fade-in zoom-in-95 duration-150">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                setEditingWallet(wallet);
+                                setIsWalletModalOpen(true);
+                              }}
+                              className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-2xl text-sm font-bold hover:bg-neutral-soft text-left cursor-pointer"
+                            >
+                              <Pencil className="w-4 h-4 text-muted" />
+                              Edit dompet
+                            </button>
+                            {wallets.length >= 2 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenMenuId(null);
+                                  openTransfer(wallet.id);
+                                }}
+                                className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-2xl text-sm font-bold hover:bg-neutral-soft text-left cursor-pointer"
+                              >
+                                <ArrowLeftRight className="w-4 h-4 text-move" />
+                                Transfer saldo
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                setSelectedWalletForAdjustment(wallet);
+                                setIsAdjustmentModalOpen(true);
+                              }}
+                              className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-2xl text-sm font-bold hover:bg-neutral-soft text-left cursor-pointer"
+                            >
+                              <SlidersHorizontal className="w-4 h-4 text-muted" />
+                              Koreksi saldo
+                            </button>
+                            <button
+                              type="button"
+                              disabled={(wallet.balance || 0) === 0}
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                setResetWalletId(wallet.id);
+                                setIsResetModalOpen(true);
+                              }}
+                              className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-2xl text-sm font-bold text-ink hover:bg-neutral-soft text-left disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
+                            >
+                              <RotateCcw className="w-4 h-4 text-muted" />
+                              Reset saldo
+                            </button>
+                            <div className="my-1 border-t border-line" />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                setWalletToDelete(wallet);
+                              }}
+                              className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-2xl text-sm font-bold text-loss hover:bg-loss-soft text-left cursor-pointer"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                              Hapus dompet
+                            </button>
+                          </div>
+                        </>
                       )}
                     </div>
                   </div>
-                </div>
+
+                  <div className="mt-6">
+                    <p className="text-xs opacity-70">Saldo</p>
+                    <p className="text-2xl font-extrabold font-display tabular-nums tracking-tight break-words">
+                      {mask(formatRupiah(wallet.balance))}
+                    </p>
+                  </div>
+                </article>
               );
             })}
-
-            {/* Quick Add Wallet Action Card */}
-            <button
-              type="button"
-              onClick={() => setIsWalletModalOpen(true)}
-              className="border-2 border-dashed border-slate-200 hover:border-emerald-500 hover:bg-emerald-50/20 rounded-2xl p-4.5 flex flex-col items-center justify-center text-center cursor-pointer transition-all h-[156px] group"
-            >
-              <div className="w-10 h-10 rounded-xl bg-slate-100 group-hover:bg-emerald-100 flex items-center justify-center text-slate-500 group-hover:text-emerald-700 transition-colors mb-2">
-                <Plus className="w-5 h-5" />
-              </div>
-              <span className="font-bold text-xs text-slate-700 group-hover:text-emerald-700 transition-colors">
-                Tambah Akun Baru
-              </span>
-              <span className="text-[11px] text-slate-400 mt-0.5">
-                Bank, e-wallet, atau tunai
-              </span>
-            </button>
           </div>
         )}
-      </div>
+      </section>
 
-      {/* ── Recent Transactions Section ── */}
-      <div>
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-3.5">
-          <div>
-            <h2 className="text-base sm:text-lg font-bold text-slate-900 font-display">
-              Riwayat Transaksi Terakhir
-            </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Daftar transaksi mutasi keuangan terbaru
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-1 text-xs border border-slate-200 rounded-xl px-3 py-1.5 bg-white text-slate-700 shadow-xs">
-              <Calendar className="w-3.5 h-3.5 text-emerald-700" />
-              <span>{monthYear || "Periode Saat Ini"}</span>
-            </div>
-
-            {/* Segmented Filter Pills */}
-            <div className="flex rounded-xl border border-slate-200 bg-white p-0.5 shadow-xs text-xs font-semibold">
-              {(["all", "income", "expense"] as const).map((f) => (
-                <button
-                  key={f}
-                  type="button"
-                  onClick={() => setTxFilter(f)}
-                  className={`px-3 py-1 rounded-lg transition-all cursor-pointer ${txFilter === f
-                      ? "bg-emerald-700 text-white shadow-xs"
-                      : "text-slate-600 hover:text-slate-900 hover:bg-slate-50"
-                    }`}
-                >
-                  {f === "all" ? "Semua" : f === "income" ? "Pemasukan" : "Pengeluaran"}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* Transactions Card / Table */}
-        <div className="bg-white border border-slate-200/90 rounded-2xl shadow-xs overflow-hidden">
-          {filteredTxs.length === 0 ? (
-            <div className="py-12 px-6 text-center text-slate-400">
-              <div className="w-12 h-12 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-center mx-auto mb-3 text-slate-400">
-                <ReceiptText className="w-6 h-6" />
-              </div>
-              <p className="text-sm font-bold text-slate-800 font-display">Belum Ada Transaksi Bulan Ini</p>
-              <p className="text-xs text-slate-400 mt-1 mb-4 max-w-[360px] mx-auto">
-                Transaksi yang Anda catat akan otomatis muncul di sini lengkap dengan kategori dan dompet sumber.
-              </p>
-              <Link
-                href="/transactions/new"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition-all active:scale-[0.99] shadow-xs"
-              >
-                <Plus className="w-3.5 h-3.5" /> Catat Transaksi Baru
-              </Link>
-            </div>
-          ) : (
-            <div className="divide-y divide-slate-100">
-              {filteredTxs.map((tx) => {
-                const isTransfer = tx.categories?.name === "Transfer Antar Dompet";
-                const isReset = isBalanceResetTransaction(tx);
-                const isAdjustment = tx.categories?.name === "Penyesuaian Saldo" && !isReset;
-
-                return (
-                  <div
-                    key={tx.id}
-                    className="flex items-center gap-3.5 px-5 py-3.5 hover:bg-slate-50/80 transition-colors"
-                  >
-                    {/* Category icon container */}
-                    <div
-                      className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 text-white text-xs font-bold shadow-xs ${isTransfer
-                          ? "bg-sky-600"
-                          : isAdjustment || isReset
-                            ? "bg-slate-600"
-                            : ""
-                        }`}
-                      style={{
-                        backgroundColor:
-                          !isTransfer && !isAdjustment && !isReset
-                            ? tx.categories?.color || "#047857"
-                            : undefined,
-                      }}
-                    >
-                      {isTransfer ? (
-                        <ArrowLeftRight className="w-4 h-4 text-white" />
-                      ) : isReset ? (
-                        <RotateCcw className="w-4 h-4 text-white" />
-                      ) : isAdjustment ? (
-                        <SlidersHorizontal className="w-4 h-4 text-white" />
-                      ) : (
-                        tx.categories?.name?.[0]?.toUpperCase() ?? "?"
-                      )}
-                    </div>
-
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <p className="text-sm font-bold text-slate-900 truncate">
-                          {tx.note || tx.categories?.name || "Transaksi"}
-                        </p>
-                        {isTransfer && (
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200">
-                            Transfer
-                          </span>
-                        )}
-                        {isReset && (
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
-                            Reset Saldo
-                          </span>
-                        )}
-                        {isAdjustment && (
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
-                            Koreksi Saldo
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-xs text-slate-500 truncate mt-0.5">
-                        {tx.categories?.name} • {tx.wallets?.name}
-                      </p>
-                    </div>
-
-                    <div className="text-right flex-shrink-0">
-                      <p
-                        className={`font-bold tabular-nums text-sm font-display ${isTransfer
-                            ? "text-sky-700"
-                            : isReset || isAdjustment
-                              ? "text-slate-700"
-                              : tx.type === "income"
-                                ? "text-emerald-700"
-                                : "text-rose-700"
-                          }`}
-                      >
-                        {tx.type === "income" ? "+" : "-"}{formatRupiah(tx.amount)}
-                      </p>
-                      <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
-                        <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                        {tx.status === "completed" ? "Selesai" : tx.status === "pending" ? "Pending" : "Batal"}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          <div className="border-t border-slate-100 px-5 py-3.5 bg-slate-50/50">
-            <Link
-              href="/transactions"
-              className="flex items-center justify-center gap-1.5 text-xs sm:text-sm font-semibold text-emerald-700 hover:text-emerald-800 transition-colors"
-            >
-              Lihat Semua Riwayat Transaksi <ChevronRight className="w-4 h-4" />
-            </Link>
-          </div>
-        </div>
-      </div>
-
-      {/* ── Modals ── */}
-      {/* 1. Tambah Dompet */}
-      <WalletModal
-        isOpen={isWalletModalOpen}
-        onClose={() => setIsWalletModalOpen(false)}
-        userId={profile?.id}
+      {/* ── Monthly Category Breakdown (Expense & Income) ── */}
+      <CategoryBreakdown
+        transactions={currentMonthTxs}
+        balanceVisible={balanceVisible}
+        selectedMonth={activeMonthStr}
       />
 
-      {/* 2. Transfer Antar Dompet */}
+      {/* ── Chart ── */}
+      <section
+        aria-label="Grafik arus kas"
+        className="rounded-[2rem] bg-white border border-line p-5 sm:p-7"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-extrabold text-ink font-display tracking-tight">
+              Arus kas tahun ini
+            </h2>
+            <p className="text-sm text-muted mt-0.5">Dalam jutaan rupiah</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Chip active={chartView === "monthly"} onClick={() => setChartView("monthly")}>
+              Per bulan
+            </Chip>
+            <Chip active={chartView === "quarterly"} onClick={() => setChartView("quarterly")}>
+              Kuartal
+            </Chip>
+          </div>
+        </div>
+
+        <div className="mt-5 w-full">
+          <ResponsiveContainer width="100%" height={240}>
+            <BarChart data={chartData} barGap={4} margin={{ top: 8, right: 4, left: -18, bottom: 0 }}>
+              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#ECE8E0" />
+              <XAxis
+                dataKey="name"
+                tick={{ fontSize: 12, fill: "#6B7068" }}
+                axisLine={false}
+                tickLine={false}
+              />
+              <YAxis
+                tick={{ fontSize: 12, fill: "#6B7068" }}
+                axisLine={false}
+                tickLine={false}
+                width={40}
+              />
+              <Tooltip
+                cursor={{ fill: "#F0EEE8" }}
+                contentStyle={{
+                  borderRadius: 16,
+                  border: "1px solid #ECE8E0",
+                  fontSize: 12,
+                  boxShadow: "none",
+                }}
+                formatter={(v) => [`${v} juta`, ""]}
+              />
+              <Bar dataKey="Pemasukan" fill="#111413" radius={[8, 8, 0, 0]} maxBarSize={22} />
+              <Bar dataKey="Pengeluaran" fill="#D9442F" radius={[8, 8, 0, 0]} maxBarSize={22} />
+            </BarChart>
+          </ResponsiveContainer>
+
+          <div className="flex items-center justify-center gap-6 mt-3 text-xs font-bold text-muted">
+            <span className="flex items-center gap-2">
+              <span className="w-3 h-3 rounded-full bg-ink" /> Pemasukan
+            </span>
+            <span className="flex items-center gap-2">
+              <span className="w-3 h-3 rounded-full bg-loss" /> Pengeluaran
+            </span>
+          </div>
+        </div>
+      </section>
+
+      {/* ── Recent transactions ── */}
+      <section aria-label="Transaksi terakhir">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+          <h2 className="text-xl sm:text-2xl font-extrabold text-ink font-display tracking-tight">
+            Transaksi terakhir
+          </h2>
+          <div className="flex items-center gap-2">
+            <Chip active={txFilter === "all"} onClick={() => setTxFilter("all")}>
+              Semua
+            </Chip>
+            <Chip active={txFilter === "income"} onClick={() => setTxFilter("income")}>
+              Masuk
+            </Chip>
+            <Chip active={txFilter === "expense"} onClick={() => setTxFilter("expense")}>
+              Keluar
+            </Chip>
+          </div>
+        </div>
+
+        <div className="rounded-[2rem] bg-white border border-line overflow-hidden">
+          {filteredTxs.length === 0 ? (
+            <EmptyState
+              emoji="🧾"
+              title="Belum ada transaksi"
+              description="Yuk catat transaksi pertamamu, nanti muncul di sini."
+              action={
+                <Button onClick={() => openTransactionModal()}>
+                  <Plus className="w-4 h-4 stroke-[2.5]" />
+                  Catat transaksi
+                </Button>
+              }
+            />
+          ) : (
+            <ul className="divide-y divide-line">
+              {filteredTxs.map((tx) => {
+                const isTransfer = isTransferTransaction(tx);
+                const isReset = isBalanceResetTransaction(tx);
+                const isAdjustment = isBalanceAdjustmentTransaction(tx) && !isReset;
+                const neutral = isReset || isAdjustment;
+                const emoji = getCategoryEmoji(tx.categories?.name, tx.categories?.icon);
+                const label = isTransfer
+                  ? "Transfer"
+                  : isReset
+                  ? "Reset saldo"
+                  : isAdjustment
+                  ? "Koreksi saldo"
+                  : null;
+
+                const amountClass = isTransfer
+                  ? "text-move"
+                  : neutral
+                  ? "text-muted"
+                  : tx.type === "income"
+                  ? "text-gain"
+                  : "text-ink";
+                const bubbleClass = isTransfer
+                  ? "bg-move-soft"
+                  : neutral
+                  ? "bg-neutral-soft"
+                  : tx.type === "income"
+                  ? "bg-gain-soft"
+                  : "bg-loss-soft";
+
+                return (
+                  <li key={tx.id} className="flex items-center gap-3.5 px-4 sm:px-6 py-4">
+                    <span
+                      className={`w-11 h-11 rounded-full flex items-center justify-center text-lg flex-shrink-0 ${bubbleClass}`}
+                      aria-hidden="true"
+                    >
+                      {emoji ?? tx.categories?.name?.[0]?.toUpperCase() ?? "•"}
+                    </span>
+
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm sm:text-base font-bold text-ink truncate">
+                        {tx.note || tx.categories?.name || "Transaksi"}
+                      </p>
+                      <p className="text-xs text-muted truncate mt-0.5">
+                        {label ? `${label} · ` : `${tx.categories?.name ?? ""} · `}
+                        {tx.wallets?.name} ·{" "}
+                        {format(new Date(tx.transaction_date), "d MMM", { locale: localeId })}
+                      </p>
+                    </div>
+
+                    <p
+                      className={`text-sm sm:text-base font-extrabold font-display tabular-nums flex-shrink-0 ${amountClass}`}
+                    >
+                      {tx.type === "income" ? "+" : "-"}
+                      {formatRupiah(tx.amount)}
+                    </p>
+
+                    <div className="flex items-center gap-0.5 flex-shrink-0">
+                      {!isTransfer && !neutral && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openEditTransactionModal({
+                              id: tx.id,
+                              type: tx.type,
+                              amount: tx.amount,
+                              wallet_id: tx.wallet_id,
+                              category_id: tx.category_id,
+                              note: tx.note,
+                              transaction_date: tx.transaction_date,
+                            })
+                          }
+                          className="w-9 h-9 rounded-full flex items-center justify-center text-muted hover:bg-neutral-soft hover:text-ink transition-colors cursor-pointer"
+                          aria-label="Edit transaksi"
+                          title="Edit transaksi"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setTxToDelete(tx)}
+                        className="w-9 h-9 rounded-full flex items-center justify-center text-muted hover:bg-loss-soft hover:text-loss transition-colors cursor-pointer"
+                        aria-label="Hapus transaksi ini"
+                        title="Hapus transaksi ini"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+
+          <Link
+            href="/transactions"
+            className="flex items-center justify-center gap-1.5 h-14 border-t border-line text-sm font-bold text-ink hover:bg-neutral-soft transition-colors"
+          >
+            Lihat semua riwayat <ChevronRight className="w-4 h-4" />
+          </Link>
+        </div>
+      </section>
+
+      {/* ── Modals ── */}
+      <WalletModal
+        isOpen={isWalletModalOpen}
+        onClose={() => {
+          setIsWalletModalOpen(false);
+          setEditingWallet(null);
+        }}
+        userId={profile?.id}
+        editingWallet={editingWallet}
+      />
+
+      <ConfirmDialog
+        isOpen={Boolean(walletToDelete)}
+        title={`Hapus Dompet ${walletToDelete?.name || ""}?`}
+        description={
+          walletToDelete
+            ? `Dompet "${walletToDelete.name}" (saldo saat ini ${formatRupiah(
+                walletToDelete.balance || 0
+              )}) akan dihapus dari daftar dompet aktif. Jika dompet ini sudah memiliki riwayat transaksi, dompet akan diarsipkan otomatis agar catatan lama tetap tersimpan aman.`
+            : ""
+        }
+        confirmText="Ya, Hapus Dompet"
+        cancelText="Batal"
+        variant="destructive"
+        iconType="trash"
+        loading={isDeletingWallet}
+        onConfirm={handleDeleteWalletConfirm}
+        onClose={() => setWalletToDelete(null)}
+      />
+
       <WalletTransferModal
         isOpen={isTransferModalOpen}
         onClose={() => setIsTransferModalOpen(false)}
@@ -922,7 +885,6 @@ export default function DashboardClient({
         userId={profile?.id}
       />
 
-      {/* 3. Koreksi Saldo Dompet */}
       <WalletAdjustmentModal
         isOpen={isAdjustmentModalOpen}
         onClose={() => {
@@ -933,27 +895,33 @@ export default function DashboardClient({
         userId={profile?.id}
       />
 
-      {/* 4. Reset Saldo Dompet */}
       <WalletResetModal
         isOpen={isResetModalOpen}
         onClose={() => setIsResetModalOpen(false)}
         wallets={wallets}
+        defaultWalletId={resetWalletId}
         userId={profile?.id}
       />
 
-      {/* 5. Crucial Alert: Quick Reset Saldo dari Kartu Dompet */}
       <ConfirmDialog
-        isOpen={Boolean(walletToReset)}
-        title={`Reset Saldo ${walletToReset?.name || "Dompet"}?`}
-        description={`Saldo dompet "${walletToReset?.name}" sebesar ${formatRupiah(
-          walletToReset?.balance || 0
-        )} akan dikembalikan menjadi Rp 0. Tindakan ini akan dicatat sebagai Penyesuaian Saldo di riwayat transaksi.`}
-        confirmText="Ya, Reset ke Rp 0"
+        isOpen={Boolean(txToDelete)}
+        title="Hapus Catatan Transaksi?"
+        description={
+          txToDelete
+            ? `Apakah Anda yakin ingin menghapus catatan "${
+                txToDelete.note || txToDelete.categories?.name || "Transaksi"
+              }" sebesar ${formatRupiah(txToDelete.amount)}? Saldo dompet "${
+                txToDelete.wallets?.name || ""
+              }" akan disesuaikan otomatis dan tindakan ini tidak dapat dibatalkan.`
+            : ""
+        }
+        confirmText="Hapus Transaksi"
         cancelText="Batal"
         variant="destructive"
-        loading={isResettingWallet}
-        onConfirm={handleQuickResetConfirm}
-        onClose={() => setWalletToReset(null)}
+        iconType="trash"
+        loading={isDeletingTx}
+        onConfirm={handleDeleteTxConfirm}
+        onClose={() => setTxToDelete(null)}
       />
     </div>
   );

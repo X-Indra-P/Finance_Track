@@ -28,6 +28,11 @@ export default async function TransactionsPage({ searchParams }: PageProps) {
   const monthStart = new Date(year, month, 1).toISOString();
   const monthEnd = new Date(year, month + 1, 0, 23, 59, 59).toISOString();
 
+  const { data: categories } = await supabase
+    .from("categories")
+    .select("id,name")
+    .or(`user_id.is.null,user_id.eq.${user.id}`);
+
   // Base query
   let query = supabase
     .from("transactions")
@@ -35,14 +40,29 @@ export default async function TransactionsPage({ searchParams }: PageProps) {
     .eq("user_id", user.id)
     .gte("transaction_date", monthStart)
     .lte("transaction_date", monthEnd)
-    .order("transaction_date", { ascending: false })
-    .range(offset, offset + perPage - 1);
+    .order("transaction_date", { ascending: false });
 
   if (params.type === "income" || params.type === "expense") query = query.eq("type", params.type);
   if (params.wallet) query = query.eq("wallet_id", params.wallet);
   if (params.category) query = query.eq("category_id", params.category);
 
-  const { data: transactions, count } = await query;
+  if (params.q && params.q.trim()) {
+    const safeQ = params.q.trim().replace(/[,()%]/g, " ").trim();
+    if (safeQ) {
+      const qLower = safeQ.toLowerCase();
+      const matchedCatIds = ((categories as { id: string; name: string }[] | null) ?? [])
+        .filter((c) => c.name.toLowerCase().includes(qLower))
+        .map((c) => c.id);
+
+      if (matchedCatIds.length > 0) {
+        query = query.or(`note.ilike.%${safeQ}%,category_id.in.(${matchedCatIds.join(",")})`);
+      } else {
+        query = query.ilike("note", `%${safeQ}%`);
+      }
+    }
+  }
+
+  const { data: transactions, count } = await query.range(offset, offset + perPage - 1);
 
   // Summary stats for current month (all, unfiltered, excluding transfers)
   const { data: summaryTxs } = await supabase
@@ -56,8 +76,8 @@ export default async function TransactionsPage({ searchParams }: PageProps) {
   const { data: wallets } = await supabase
     .from("wallets")
     .select("id, name, balance, type, color, icon")
-    .eq("user_id", user.id);
-  const { data: categories } = await supabase.from("categories").select("id,name").or(`user_id.is.null,user_id.eq.${user.id}`);
+    .eq("user_id", user.id)
+    .eq("is_active", true);
 
   const rows = (summaryTxs as any[]) ?? [];
 

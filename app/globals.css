@@ -27,7 +27,26 @@
   --color-surface-highest:    #d3e4fe;
   --color-surface-white:      #ffffff;
   --color-surface-muted:      #F1F5F9;
-  --color-canvas:             #F8FAFC;
+  --color-canvas:             #FAF8F4;
+
+  /* ── Redesign tokens (flat, no gradients) ── */
+  --color-ink:                #111413;
+  --color-ink-soft:           #1D2220;
+  --color-ink-line:           #2C332F;
+  --color-lime:               #B6F36A;
+  --color-lime-hover:         #A5E653;
+  --color-lime-soft:          #EEFBD9;
+  --color-line:               #ECE8E0;
+  --color-line-strong:        #DDD8CD;
+  --color-muted:              #6B7068;
+  --color-subtle:             #9A9E94;
+  --color-gain:               #15803D;
+  --color-gain-soft:          #E6F6EA;
+  --color-loss:               #D9442F;
+  --color-loss-soft:          #FCEAE6;
+  --color-move:               #2563EB;
+  --color-move-soft:          #E6EEFD;
+  --color-neutral-soft:       #F0EEE8;
 
   /* On-surface text */
   --color-on-surface:         #0b1c30;
@@ -186,6 +205,67 @@ body {
   border-color: var(--color-primary-brand);
   box-shadow: 0 0 0 3px var(--color-primary-ring);
   outline: none;
+}
+
+/* Surface helpers (flat, warm hairlines) */
+.surface {
+  background: var(--color-surface-white);
+  border: 1px solid var(--color-line);
+  border-radius: 1.5rem;
+}
+
+.surface-ink {
+  background: var(--color-ink);
+  color: #fff;
+  border-radius: 1.75rem;
+}
+
+/* Hide scrollbar for horizontal chip rows */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Soft entrance (opacity-only so fixed modals inside aren't trapped by transform) */
+@keyframes riseIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.animate-rise-in {
+  animation: riseIn 0.25s ease-out;
+}
+
+@keyframes shimmer {
+  0% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.5;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+.animate-shimmer {
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-rise-in,
+  .animate-shimmer,
+  .animate-progress-indeterminate {
+    animation: none !important;
+  }
+  html {
+    scroll-behavior: auto;
+  }
 }
 
 /* Progress bar animations */

@@ -11,7 +11,7 @@ interface ProgressBarProps {
 export default function ProgressBar({
   loading = true,
   className = "",
-  color = "bg-emerald-600",
+  color = "bg-ink",
   height = "h-1",
 }: ProgressBarProps) {
   if (!loading) return null;

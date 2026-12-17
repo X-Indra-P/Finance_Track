@@ -3,15 +3,7 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import {
-  X,
-  ArrowLeftRight,
-  ArrowRight,
-  Wallet as WalletIcon,
-  AlertTriangle,
-  Sparkles,
-  Check,
-} from "lucide-react";
+import { X, ArrowLeftRight, ArrowRight, AlertTriangle } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import type { Wallet as WalletType } from "@/types/database";
 import ProgressBar from "@/components/ui/ProgressBar";
@@ -29,12 +21,17 @@ interface Props {
   onSuccess?: () => void;
 }
 
-const QUICK_AMOUNTS = [50_000, 100_000, 250_000, 500_000, 1_000_000];
+const QUICK_AMOUNTS = [
+  { value: 50_000, label: "+50rb" },
+  { value: 100_000, label: "+100rb" },
+  { value: 250_000, label: "+250rb" },
+  { value: 500_000, label: "+500rb" },
+];
 
 const ADMIN_FEE_PRESETS = [
-  { label: "Gratis (Rp 0)", amount: 0 },
-  { label: "BI-FAST (Rp 2.500)", amount: 2500 },
-  { label: "Online (Rp 6.500)", amount: 6500 },
+  { label: "Gratis", amount: 0 },
+  { label: "BI-FAST (2.500)", amount: 2500 },
+  { label: "Online (6.500)", amount: 6500 },
 ];
 
 export default function WalletTransferModal({
@@ -58,7 +55,6 @@ export default function WalletTransferModal({
   const [errorMsg, setErrorMsg] = useState("");
   const [showConfirmAlert, setShowConfirmAlert] = useState(false);
 
-  // Initialize or reset selections when modal opens
   useEffect(() => {
     if (isOpen && wallets.length > 0) {
       const initialSource =
@@ -67,7 +63,6 @@ export default function WalletTransferModal({
           : wallets[0].id;
 
       setSourceWalletId(initialSource);
-
       const firstOtherWallet = wallets.find((w) => w.id !== initialSource);
       setDestWalletId(firstOtherWallet ? firstOtherWallet.id : "");
 
@@ -77,6 +72,15 @@ export default function WalletTransferModal({
       setErrorMsg("");
     }
   }, [isOpen, defaultSourceWalletId, wallets]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !loading && !showConfirmAlert) onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, loading, showConfirmAlert, onClose]);
 
   if (!isOpen) return null;
 
@@ -90,28 +94,11 @@ export default function WalletTransferModal({
   const sourceBalance = sourceWallet?.balance || 0;
   const isInsufficientBalance = totalDeduction > sourceBalance;
 
-  const handleAmountChange = (val: string) => {
-    const numeric = val.replace(/\D/g, "");
-    setRawAmount(numeric);
-    setErrorMsg("");
-  };
-
-  const handleAdminFeeChange = (val: string) => {
-    const numeric = val.replace(/\D/g, "");
-    setRawAdminFee(numeric || "0");
-    setErrorMsg("");
-  };
-
-  const handleQuickAmount = (n: number) => {
-    const next = transferAmount + n;
-    setRawAmount(next.toString());
-    setErrorMsg("");
-  };
-
-  const handleAllBalance = () => {
-    if (sourceBalance <= 0) return;
-    const maxTransfer = Math.max(0, sourceBalance - adminFee);
-    setRawAmount(maxTransfer.toString());
+  const swapWallets = () => {
+    if (!destWalletId) return;
+    const prevSource = sourceWalletId;
+    setSourceWalletId(destWalletId);
+    setDestWalletId(prevSource);
     setErrorMsg("");
   };
 
@@ -122,17 +109,14 @@ export default function WalletTransferModal({
       setErrorMsg("Pilih dompet asal dan dompet tujuan.");
       return;
     }
-
     if (sourceWalletId === destWalletId) {
       setErrorMsg("Dompet asal dan tujuan tidak boleh sama.");
       return;
     }
-
     if (transferAmount <= 0) {
       setErrorMsg("Nominal transfer harus lebih dari Rp 0.");
       return;
     }
-
     if (isInsufficientBalance) {
       setErrorMsg(
         `Saldo dompet asal tidak mencukupi. Tersedia ${formatRupiah(
@@ -141,8 +125,6 @@ export default function WalletTransferModal({
       );
       return;
     }
-
-    // Crucial check: transfer amount >= 10,000,000
     if (transferAmount >= 10_000_000) {
       setShowConfirmAlert(true);
       return;
@@ -181,9 +163,7 @@ export default function WalletTransferModal({
 
       showSuccess(
         "Transfer Berhasil!",
-        `Berhasil memindahkan ${formatRupiah(transferAmount)} dari ${
-          sourceWallet?.name
-        } ke ${destWallet?.name}.`
+        `${formatRupiah(transferAmount)} dipindahkan dari ${sourceWallet?.name} ke ${destWallet?.name}.`
       );
 
       if (onSuccess) onSuccess();
@@ -192,85 +172,91 @@ export default function WalletTransferModal({
     } catch (err: unknown) {
       setLoading(false);
       setGlobalLoading(false);
-      const msg = err instanceof Error ? err.message : "Terjadi kesalahan.";
+      const msg = err instanceof Error ? err.message : "Terjadi kesalahan saat transfer.";
       setErrorMsg(msg);
-      showError("Transfer Gagal", msg);
+      showError("Gagal Transfer", msg);
     }
   };
 
   return (
     <>
       <div
-        className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200"
+        className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150"
         onClick={loading ? undefined : onClose}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Transfer antar dompet"
       >
         <div
-          className="w-full sm:w-[540px] sm:max-w-[92vw] bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 shadow-2xl max-h-[92vh] sm:max-h-[88vh] flex flex-col overflow-hidden animate-in slide-in-from-bottom-4 duration-200"
+          className="w-full sm:w-[540px] sm:max-w-[94vw] bg-canvas rounded-t-[2rem] sm:rounded-[2rem] border border-line shadow-2xl max-h-[92vh] sm:max-h-[88vh] flex flex-col overflow-hidden animate-in slide-in-from-bottom-4 duration-200"
           onClick={(e) => e.stopPropagation()}
         >
-          {/* Mobile pull indicator */}
           <div className="sm:hidden flex justify-center pt-2.5 pb-1 flex-shrink-0 bg-white">
-            <div className="w-10 h-1 rounded-full bg-slate-300" />
+            <div className="w-10 h-1 rounded-full bg-line-strong" />
           </div>
 
           <ProgressBar loading={loading} height="h-1" />
 
           {/* Header */}
-          <div className="flex items-center justify-between px-5 py-3.5 sm:px-6 sm:py-4 border-b border-slate-100 flex-shrink-0 bg-white">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-sky-50 border border-sky-200 flex items-center justify-center text-sky-700">
-                <ArrowLeftRight className="w-4 h-4" />
-              </div>
-              <div>
-                <h3 className="text-base sm:text-lg font-bold text-slate-900 font-display">
-                  Transfer Antar Dompet
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Pindahkan saldo antar akun bank, e-wallet, atau kas fisik.
-                </p>
-              </div>
+          <div className="flex items-center justify-between px-5 py-3.5 sm:px-6 sm:py-4 bg-white border-b border-line flex-shrink-0">
+            <div>
+              <h3 className="text-lg sm:text-xl font-extrabold text-ink font-display tracking-tight">
+                Transfer saldo
+              </h3>
+              <p className="text-xs text-muted">
+                Pindahkan dana antar dompet (tidak masuk pemasukan/pengeluaran bulanan).
+              </p>
             </div>
             {!loading && (
               <button
                 type="button"
                 onClick={onClose}
-                className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+                className="w-9 h-9 rounded-full bg-neutral-soft hover:bg-line flex items-center justify-center text-ink transition-colors cursor-pointer"
+                aria-label="Tutup"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             )}
           </div>
 
-          {/* Form */}
+          {/* Body */}
           <form
+            id="wallet-transfer-form"
             onSubmit={handleFormSubmit}
-            className="flex-1 overflow-y-auto px-5 py-4 sm:px-6 sm:py-5 space-y-4.5"
+            className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5"
           >
             {errorMsg && (
-              <div className="p-3 text-xs rounded-xl bg-rose-50 text-rose-700 border border-rose-200 font-medium flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 flex-shrink-0 text-rose-600" />
+              <div className="p-3.5 rounded-2xl bg-loss-soft text-loss text-xs font-bold flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
                 <span>{errorMsg}</span>
               </div>
             )}
 
-            {/* Wallet Selection Pair */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 relative">
-              {/* Source Wallet */}
-              <div className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/60 space-y-2">
-                <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-                  Dari Dompet (Asal) <span className="text-rose-500">*</span>
-                </label>
+            {/* Source & Destination Wallets */}
+            <div className="rounded-3xl bg-white border border-line p-4 sm:p-5 space-y-3">
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-xs font-bold text-muted uppercase tracking-wider">
+                    Dari dompet
+                  </label>
+                  {sourceWallet && (
+                    <span className="text-xs text-muted tabular-nums">
+                      Saldo: <strong className="text-ink">{formatRupiah(sourceBalance)}</strong>
+                    </span>
+                  )}
+                </div>
                 <select
                   value={sourceWalletId}
                   onChange={(e) => {
                     const newSource = e.target.value;
                     setSourceWalletId(newSource);
-                    if (destWalletId === newSource) {
-                      const nextDest = wallets.find((w) => w.id !== newSource);
-                      setDestWalletId(nextDest ? nextDest.id : "");
+                    if (newSource === destWalletId) {
+                      const other = wallets.find((w) => w.id !== newSource);
+                      setDestWalletId(other?.id || "");
                     }
+                    setErrorMsg("");
                   }}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm font-bold text-slate-900 bg-white focus:border-emerald-600 focus:outline-none"
+                  className="w-full h-11 px-4 rounded-2xl border border-line bg-canvas text-sm font-bold text-ink focus:border-ink focus:outline-none cursor-pointer"
                 >
                   {wallets.map((w) => (
                     <option key={w.id} value={w.id}>
@@ -278,21 +264,36 @@ export default function WalletTransferModal({
                     </option>
                   ))}
                 </select>
-                <p className="text-[11px] text-slate-500">
-                  Saldo Tersedia:{" "}
-                  <strong className="text-slate-800">{formatRupiah(sourceBalance)}</strong>
-                </p>
               </div>
 
-              {/* Destination Wallet */}
-              <div className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/60 space-y-2">
-                <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
-                  Ke Dompet (Tujuan) <span className="text-rose-500">*</span>
-                </label>
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  onClick={swapWallets}
+                  className="h-8 px-3 rounded-full bg-neutral-soft hover:bg-line text-xs font-bold text-ink inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <ArrowLeftRight className="w-3.5 h-3.5" /> Tukar posisi
+                </button>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-xs font-bold text-muted uppercase tracking-wider">
+                    Ke dompet
+                  </label>
+                  {destWallet && (
+                    <span className="text-xs text-muted tabular-nums">
+                      Saldo: <strong className="text-ink">{formatRupiah(destWallet.balance || 0)}</strong>
+                    </span>
+                  )}
+                </div>
                 <select
                   value={destWalletId}
-                  onChange={(e) => setDestWalletId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs sm:text-sm font-bold text-slate-900 bg-white focus:border-emerald-600 focus:outline-none"
+                  onChange={(e) => {
+                    setDestWalletId(e.target.value);
+                    setErrorMsg("");
+                  }}
+                  className="w-full h-11 px-4 rounded-2xl border border-line bg-canvas text-sm font-bold text-ink focus:border-ink focus:outline-none cursor-pointer"
                 >
                   {wallets
                     .filter((w) => w.id !== sourceWalletId)
@@ -302,208 +303,173 @@ export default function WalletTransferModal({
                       </option>
                     ))}
                 </select>
-                <p className="text-[11px] text-slate-500">
-                  Saldo Saat Ini:{" "}
-                  <strong className="text-slate-800">
-                    {formatRupiah(destWallet?.balance || 0)}
-                  </strong>
-                </p>
               </div>
             </div>
 
-            {/* Nominal Transfer Input */}
-            <div className="space-y-1.5">
+            {/* Amount Card */}
+            <div className="rounded-3xl bg-white border border-line p-5 space-y-3.5">
               <div className="flex items-center justify-between">
-                <label className="text-xs font-bold text-slate-600 uppercase tracking-wider block">
-                  Nominal Transfer (Rp) <span className="text-rose-500">*</span>
+                <label className="text-xs font-bold text-muted uppercase tracking-wider">
+                  Nominal transfer <span className="text-loss">*</span>
                 </label>
-                <button
-                  type="button"
-                  onClick={handleAllBalance}
-                  className="text-xs font-semibold text-emerald-700 hover:text-emerald-800 cursor-pointer"
-                >
-                  Pindahkan Semua Saldo
-                </button>
+                {sourceBalance > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const max = Math.max(0, sourceBalance - adminFee);
+                      setRawAmount(max.toString());
+                      setErrorMsg("");
+                    }}
+                    className="text-xs font-bold text-move hover:underline cursor-pointer"
+                  >
+                    Kirim semua
+                  </button>
+                )}
               </div>
 
               <div className="relative">
-                <span className="absolute left-4 top-1/2 -translate-y-1/2 text-lg font-bold text-slate-400 font-display">
+                <span className="absolute left-4 top-1/2 -translate-y-1/2 text-2xl font-extrabold text-subtle font-display">
                   Rp
                 </span>
                 <input
                   type="text"
                   inputMode="numeric"
-                  value={
-                    rawAmount !== "" ? parseInt(rawAmount, 10).toLocaleString("id-ID") : ""
-                  }
-                  onChange={(e) => handleAmountChange(e.target.value)}
+                  value={rawAmount ? parseInt(rawAmount, 10).toLocaleString("id-ID") : ""}
+                  onChange={(e) => {
+                    setRawAmount(e.target.value.replace(/\D/g, ""));
+                    setErrorMsg("");
+                  }}
                   placeholder="0"
-                  className={`w-full pl-12 pr-4 py-3 rounded-xl border text-xl font-extrabold font-display tabular-nums focus:outline-none focus:ring-2 transition-all bg-white ${
+                  className={`w-full pl-14 pr-4 py-3 text-3xl font-extrabold font-display rounded-2xl border bg-canvas focus:bg-white focus:outline-none tabular-nums tracking-tight ${
                     isInsufficientBalance
-                      ? "border-amber-400 text-amber-900 focus:border-amber-500 focus:ring-amber-500/20"
-                      : "border-slate-200 text-slate-900 focus:border-emerald-600 focus:ring-emerald-600/20"
+                      ? "border-loss text-loss"
+                      : "border-line text-ink focus:border-ink"
                   }`}
-                  autoFocus
                 />
               </div>
 
-              {/* Insufficient balance alert */}
-              {isInsufficientBalance && (
-                <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-center gap-2">
-                  <AlertTriangle className="w-4 h-4 text-amber-600 flex-shrink-0" />
-                  <span>
-                    Total transfer ({formatRupiah(totalDeduction)}) melebihi saldo dompet asal (
-                    {formatRupiah(sourceBalance)}).
-                  </span>
-                </div>
-              )}
-
-              {/* Quick nominal buttons */}
-              <div className="flex flex-wrap gap-1.5 pt-1">
-                {QUICK_AMOUNTS.map((amt) => (
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1">
+                {QUICK_AMOUNTS.map(({ value, label }) => (
                   <button
-                    key={amt}
+                    key={value}
                     type="button"
-                    onClick={() => handleQuickAmount(amt)}
-                    className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
+                    onClick={() => {
+                      setRawAmount((transferAmount + value).toString());
+                      setErrorMsg("");
+                    }}
+                    className="h-8 px-3 rounded-full bg-neutral-soft hover:bg-line text-xs font-bold text-ink whitespace-nowrap cursor-pointer active:scale-95"
                   >
-                    +{formatRupiah(amt)}
+                    {label}
                   </button>
                 ))}
+                {transferAmount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setRawAmount("")}
+                    className="h-8 px-3 rounded-full bg-loss-soft text-loss text-xs font-bold whitespace-nowrap cursor-pointer ml-auto"
+                  >
+                    Reset
+                  </button>
+                )}
               </div>
             </div>
 
-            {/* Admin Fee Selection */}
-            <div className="space-y-2">
-              <label className="text-xs font-bold text-slate-600 uppercase tracking-wider block">
-                Biaya Layanan / Admin Bank
-              </label>
-
-              <div className="grid grid-cols-3 gap-2">
-                {ADMIN_FEE_PRESETS.map((p) => {
-                  const isSelected = adminFee === p.amount;
-                  return (
+            {/* Admin Fee & Note */}
+            <div className="rounded-3xl bg-white border border-line p-4 sm:p-5 space-y-4">
+              <div>
+                <label className="text-xs font-bold text-muted uppercase tracking-wider block mb-2">
+                  Biaya admin bank (Opsional)
+                </label>
+                <div className="flex flex-wrap gap-1.5 mb-2.5">
+                  {ADMIN_FEE_PRESETS.map((preset) => (
                     <button
-                      key={p.label}
+                      key={preset.amount}
                       type="button"
-                      onClick={() => setRawAdminFee(p.amount.toString())}
-                      className={`py-2 px-2.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer text-center truncate ${
-                        isSelected
-                          ? "border-emerald-600 bg-emerald-50 text-emerald-800 shadow-xs"
-                          : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                      onClick={() => setRawAdminFee(preset.amount.toString())}
+                      className={`h-8 px-3 rounded-full text-xs font-bold transition-colors cursor-pointer ${
+                        adminFee === preset.amount
+                          ? "bg-ink text-white"
+                          : "bg-canvas text-muted hover:text-ink border border-line"
                       }`}
                     >
-                      {p.label}
+                      {preset.label}
                     </button>
-                  );
-                })}
-              </div>
-
-              {/* Custom Fee Input */}
-              <div className="flex items-center gap-2 pt-1">
-                <span className="text-xs text-slate-500 whitespace-nowrap">Biaya Kustom:</span>
-                <div className="relative flex-1">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">
+                  ))}
+                </div>
+                <div className="relative">
+                  <span className="absolute left-4 top-1/2 -translate-y-1/2 text-sm font-bold text-subtle">
                     Rp
                   </span>
                   <input
                     type="text"
                     inputMode="numeric"
-                    value={
-                      rawAdminFee !== "" ? parseInt(rawAdminFee, 10).toLocaleString("id-ID") : ""
-                    }
-                    onChange={(e) => handleAdminFeeChange(e.target.value)}
-                    placeholder="0"
-                    className="w-full pl-9 pr-3 py-1.5 text-xs font-bold rounded-lg border border-slate-200 bg-white focus:border-emerald-600 focus:outline-none"
+                    value={adminFee ? adminFee.toLocaleString("id-ID") : "0"}
+                    onChange={(e) => setRawAdminFee(e.target.value.replace(/\D/g, "") || "0")}
+                    className="w-full h-11 pl-11 pr-4 rounded-2xl border border-line bg-canvas focus:bg-white text-sm font-bold tabular-nums text-ink focus:border-ink focus:outline-none"
                   />
                 </div>
               </div>
+
+              <div>
+                <label className="text-xs font-bold text-muted uppercase tracking-wider block mb-1.5">
+                  Catatan (Opsional)
+                </label>
+                <input
+                  type="text"
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  placeholder="Contoh: Top up GoPay, Sisihkan tabungan..."
+                  className="w-full h-11 px-4 rounded-2xl border border-line bg-canvas focus:bg-white text-sm text-ink placeholder:text-subtle focus:border-ink focus:outline-none"
+                />
+              </div>
             </div>
 
-            {/* Live Flow Summary Preview */}
-            <div className="p-4 rounded-2xl bg-sky-50/70 border border-sky-100 text-sky-950 space-y-2">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-sky-800 flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5" /> Pratinjau Alur Transfer
-              </p>
-
-              <div className="flex items-center justify-between text-xs pt-1 border-t border-sky-200/50">
-                <span className="text-sky-800">
-                  {sourceWallet?.name || "Dompet Asal"} (Berkurang):
-                </span>
-                <strong className="text-rose-700 tabular-nums font-bold">
-                  -{formatRupiah(totalDeduction)}
-                </strong>
-              </div>
-
-              {adminFee > 0 && (
-                <div className="flex items-center justify-between text-[11px] text-sky-700 pl-3">
-                  <span>↳ Biaya Admin Bank:</span>
-                  <span className="tabular-nums font-semibold">{formatRupiah(adminFee)}</span>
+            {/* Live Transfer Summary */}
+            {transferAmount > 0 && sourceWallet && destWallet && (
+              <div className="rounded-3xl bg-ink text-white p-4 sm:p-5 space-y-2 text-xs">
+                <div className="flex items-center justify-between font-bold text-sm">
+                  <span className="truncate">{sourceWallet.name}</span>
+                  <ArrowRight className="w-4 h-4 text-lime flex-shrink-0 mx-2" />
+                  <span className="truncate text-right">{destWallet.name}</span>
                 </div>
-              )}
-
-              <div className="flex items-center justify-between text-xs pt-1 border-t border-sky-200/50">
-                <span className="text-sky-800">
-                  {destWallet?.name || "Dompet Tujuan"} (Bertambah):
-                </span>
-                <strong className="text-emerald-700 tabular-nums font-bold">
-                  +{formatRupiah(transferAmount)}
-                </strong>
+                <div className="flex items-center justify-between text-white/70 pt-1 border-t border-white/10">
+                  <span>Total dipotong dari {sourceWallet.name}</span>
+                  <strong className="text-lime tabular-nums">{formatRupiah(totalDeduction)}</strong>
+                </div>
               </div>
-            </div>
-
-            {/* Note input */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-600 uppercase tracking-wider block">
-                Catatan Transfer (Opsional)
-              </label>
-              <input
-                type="text"
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                placeholder="Contoh: Top-up saldo belanja, kirim uang bulanan"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 bg-white"
-              />
-            </div>
-
-            {/* Actions */}
-            <div className="pt-3 border-t border-slate-100 flex items-center gap-3">
-              <button
-                type="button"
-                onClick={onClose}
-                disabled={loading}
-                className="flex-1 py-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50"
-              >
-                Batal
-              </button>
-              <button
-                type="submit"
-                disabled={
-                  loading ||
-                  transferAmount <= 0 ||
-                  isInsufficientBalance ||
-                  sourceWalletId === destWalletId
-                }
-                className="flex-1 py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-bold shadow-xs hover:shadow-md transition-all active:scale-[0.99] disabled:opacity-50 cursor-pointer flex items-center justify-center gap-1.5"
-              >
-                {loading ? "Memproses..." : "Kirim Transfer"}
-              </button>
-            </div>
+            )}
           </form>
+
+          {/* Footer */}
+          <div className="px-5 py-3.5 sm:px-6 sm:py-4 bg-white border-t border-line flex items-center gap-2.5 flex-shrink-0 pb-[max(0.9rem,env(safe-area-inset-bottom))]">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={loading}
+              className="h-12 px-5 rounded-full border border-line-strong bg-white hover:bg-neutral-soft text-ink text-sm font-bold transition-colors cursor-pointer"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              form="wallet-transfer-form"
+              disabled={loading || isInsufficientBalance || transferAmount <= 0}
+              className="flex-1 h-12 rounded-full bg-lime hover:bg-lime-hover text-ink text-sm font-extrabold transition-all active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+            >
+              {loading ? "Memproses..." : "Kirim saldo"}
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* Confirmation for large transfers >= 10,000,000 */}
       <ConfirmDialog
         isOpen={showConfirmAlert}
-        title="Konfirmasi Nominal Transfer Besar"
-        description={`Anda akan mentransfer dana sebesar ${formatRupiah(
+        title="Konfirmasi Transfer Besar"
+        description={`Anda akan memindahkan dana sebesar ${formatRupiah(
           transferAmount
-        )} dari ${sourceWallet?.name} ke ${
-          destWallet?.name
-        }. Pastikan akun tujuan dan jumlah nol sudah sesuai.`}
-        confirmText="Ya, Kirim Transfer"
-        cancelText="Batal &amp; Periksa"
+        )} dari "${sourceWallet?.name}" ke "${destWallet?.name}". Pastikan nominal sudah benar.`}
+        confirmText="Ya, Transfer"
+        cancelText="Periksa Lagi"
         variant="default"
         loading={loading}
         onConfirm={executeTransfer}
@@ -512,4 +478,3 @@ export default function WalletTransferModal({
     </>
   );
 }
-

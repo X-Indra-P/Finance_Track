@@ -1,19 +1,16 @@
 // components/wallets/WalletModal.tsx
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import {
   X,
   Check,
-  Loader2,
   Landmark,
-  Wallet,
   Smartphone,
   Banknote,
   TrendingUp,
-  CreditCard,
-  Sparkles,
+  AlertCircle,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import type { Wallet as WalletType } from "@/types/database";
@@ -26,6 +23,7 @@ interface WalletModalProps {
   onClose: () => void;
   onSuccess?: (newWallet: WalletType) => void;
   userId?: string;
+  editingWallet?: WalletType | null;
 }
 
 const WALLET_TYPES = [
@@ -35,44 +33,87 @@ const WALLET_TYPES = [
   { id: "investment", label: "Investasi", icon: TrendingUp, desc: "Bibit, Ajaib, Saham" },
 ] as const;
 
-// Quick templates for frictionless wallet creation
 const QUICK_TEMPLATES = [
   { name: "BCA", type: "bank" as const, color: "#0060af", icon: "landmark" },
   { name: "Mandiri", type: "bank" as const, color: "#002d62", icon: "landmark" },
-  { name: "Bank BRI", type: "bank" as const, color: "#00529c", icon: "landmark" },
-  { name: "Bank BNI", type: "bank" as const, color: "#e05a10", icon: "landmark" },
-  { name: "Bank Jago", type: "bank" as const, color: "#f59e0b", icon: "landmark" },
+  { name: "BRI", type: "bank" as const, color: "#00529c", icon: "landmark" },
+  { name: "BNI", type: "bank" as const, color: "#e05a10", icon: "landmark" },
+  { name: "Jago", type: "bank" as const, color: "#f59e0b", icon: "landmark" },
   { name: "GoPay", type: "e_wallet" as const, color: "#00a5cf", icon: "smartphone" },
   { name: "OVO", type: "e_wallet" as const, color: "#4c2a86", icon: "smartphone" },
   { name: "DANA", type: "e_wallet" as const, color: "#118eea", icon: "smartphone" },
   { name: "ShopeePay", type: "e_wallet" as const, color: "#ee4d2d", icon: "smartphone" },
-  { name: "Uang Tunai", type: "cash" as const, color: "#047857", icon: "banknote" },
+  { name: "Tunai", type: "cash" as const, color: "#111413", icon: "banknote" },
 ];
 
 const PRESET_COLORS = [
-  { hex: "#047857", label: "Emerald (Default)" },
-  { hex: "#0060af", label: "BCA Blue" },
-  { hex: "#002d62", label: "Mandiri Navy" },
-  { hex: "#118eea", label: "Dana Sky" },
-  { hex: "#4c2a86", label: "OVO Purple" },
-  { hex: "#ee4d2d", label: "Shopee Orange" },
-  { hex: "#f59e0b", label: "Amber Gold" },
-  { hex: "#db2777", label: "Magenta Pink" },
-  { hex: "#334155", label: "Slate Grey" },
+  { hex: "#111413", label: "Hitam Pekat" },
+  { hex: "#0060af", label: "Biru BCA" },
+  { hex: "#002d62", label: "Navy Mandiri" },
+  { hex: "#118eea", label: "Biru Dana" },
+  { hex: "#4c2a86", label: "Ungu OVO" },
+  { hex: "#ee4d2d", label: "Oranye Shopee" },
+  { hex: "#15803D", label: "Hijau" },
+  { hex: "#f59e0b", label: "Amber" },
+  { hex: "#db2777", label: "Magenta" },
 ];
 
-export default function WalletModal({ isOpen, onClose, onSuccess, userId }: WalletModalProps) {
+function readableOn(hex?: string | null) {
+  const fallback = "#111413";
+  const color = hex && /^#([0-9a-f]{6})$/i.test(hex) ? hex : fallback;
+  const r = parseInt(color.slice(1, 3), 16);
+  const g = parseInt(color.slice(3, 5), 16);
+  const b = parseInt(color.slice(5, 7), 16);
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return { bg: color, text: luminance > 0.62 ? "#111413" : "#FFFFFF" };
+}
+
+export default function WalletModal({
+  isOpen,
+  onClose,
+  onSuccess,
+  userId,
+  editingWallet = null,
+}: WalletModalProps) {
   const router = useRouter();
   const supabase = createClient();
-  const { showSuccess, showError } = useToast();
+  const { showSuccess, showError, setGlobalLoading } = useToast();
 
   const [name, setName] = useState("");
   const [type, setType] = useState<"bank" | "e_wallet" | "cash" | "investment">("bank");
   const [rawBalance, setRawBalance] = useState("");
-  const [color, setColor] = useState("#047857");
+  const [color, setColor] = useState("#111413");
   const [icon, setIcon] = useState("landmark");
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
+
+  useEffect(() => {
+    if (isOpen) {
+      if (editingWallet) {
+        setName(editingWallet.name);
+        setType(editingWallet.type);
+        setRawBalance(Math.round(editingWallet.balance || 0).toString());
+        setColor(editingWallet.color || "#111413");
+        setIcon(editingWallet.icon || "landmark");
+      } else {
+        setName("");
+        setType("bank");
+        setRawBalance("");
+        setColor("#111413");
+        setIcon("landmark");
+      }
+      setErrorMsg("");
+    }
+  }, [isOpen, editingWallet]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !loading) onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, loading, onClose]);
 
   if (!isOpen) return null;
 
@@ -81,7 +122,7 @@ export default function WalletModal({ isOpen, onClose, onSuccess, userId }: Wall
     setRawBalance(numeric);
   };
 
-  const handleApplyTemplate = (tpl: typeof QUICK_TEMPLATES[0]) => {
+  const handleApplyTemplate = (tpl: (typeof QUICK_TEMPLATES)[number]) => {
     setName(tpl.name);
     setType(tpl.type);
     setColor(tpl.color);
@@ -90,6 +131,9 @@ export default function WalletModal({ isOpen, onClose, onSuccess, userId }: Wall
   };
 
   const balanceNumber = rawBalance ? parseInt(rawBalance, 10) : 0;
+  const PreviewIcon = WALLET_TYPES.find((t) => t.id === type)?.icon || Landmark;
+  const previewTypeLabel = WALLET_TYPES.find((t) => t.id === type)?.label || "Bank";
+  const { bg: cardBg, text: cardText } = readableOn(color);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -99,53 +143,79 @@ export default function WalletModal({ isOpen, onClose, onSuccess, userId }: Wall
     }
 
     setLoading(true);
+    setGlobalLoading(true);
     setErrorMsg("");
 
     try {
       let uid = userId;
       if (!uid) {
-        const { data: { user } } = await supabase.auth.getUser();
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
         if (!user) {
           setErrorMsg("Sesi login berakhir. Silakan login kembali.");
           setLoading(false);
+          setGlobalLoading(false);
           return;
         }
         uid = user.id;
       }
 
-      const newWalletData = {
-        user_id: uid,
-        name: name.trim(),
-        type,
-        balance: balanceNumber,
-        color,
-        icon,
-        is_active: true,
-      };
-
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const { data, error } = await (supabase as any)
-        .from("wallets")
-        .insert(newWalletData)
-        .select()
-        .single();
+      const { data, error } = editingWallet
+        ? await (supabase as any)
+            .from("wallets")
+            .update({
+              name: name.trim(),
+              type,
+              color,
+              icon,
+            })
+            .eq("id", editingWallet.id)
+            .eq("user_id", uid)
+            .select()
+            .single()
+        : await (supabase as any)
+            .from("wallets")
+            .insert({
+              user_id: uid,
+              name: name.trim(),
+              type,
+              balance: balanceNumber,
+              color,
+              icon,
+              is_active: true,
+            })
+            .select()
+            .single();
 
       if (error) {
-        setErrorMsg(error.message || "Gagal menambahkan dompet.");
-        showError("Gagal Menambahkan Dompet", error.message || "Silakan coba lagi.");
+        setErrorMsg(
+          error.message || (editingWallet ? "Gagal memperbarui dompet." : "Gagal menambahkan dompet.")
+        );
+        showError(
+          editingWallet ? "Gagal Memperbarui Dompet" : "Gagal Menambahkan Dompet",
+          error.message || "Silakan coba lagi."
+        );
         setLoading(false);
+        setGlobalLoading(false);
         return;
       }
 
-      showSuccess("Dompet Berhasil Ditambahkan!", `Dompet ${name.trim()} siap digunakan.`);
+      showSuccess(
+        editingWallet ? "Dompet Diperbarui!" : "Dompet Berhasil Ditambahkan!",
+        editingWallet
+          ? `Perubahan pada dompet ${name.trim()} telah disimpan.`
+          : `Dompet ${name.trim()} siap digunakan.`
+      );
 
-      // Reset form
       setName("");
       setType("bank");
       setRawBalance("");
-      setColor("#047857");
+      setColor("#111413");
       setIcon("landmark");
       setLoading(false);
+      setGlobalLoading(false);
 
       if (onSuccess && data) {
         onSuccess(data);
@@ -158,129 +228,173 @@ export default function WalletModal({ isOpen, onClose, onSuccess, userId }: Wall
       setErrorMsg(msg);
       showError("Gagal Menyimpan", msg);
       setLoading(false);
+      setGlobalLoading(false);
     }
   };
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200"
-      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150"
+      onClick={loading ? undefined : onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Tambah dompet baru"
     >
       <div
-        className="w-full sm:w-[540px] sm:max-w-[90vw] bg-white rounded-t-3xl sm:rounded-2xl border border-[var(--color-border)] shadow-[var(--shadow-level-3)] max-h-[92vh] sm:max-h-[88vh] flex flex-col overflow-hidden animate-in slide-in-from-bottom-4 duration-200"
+        className="w-full sm:w-[540px] sm:max-w-[94vw] bg-canvas rounded-t-[2rem] sm:rounded-[2rem] border border-line shadow-2xl max-h-[92vh] sm:max-h-[88vh] flex flex-col overflow-hidden animate-in slide-in-from-bottom-4 duration-200"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Mobile Pull Indicator */}
+        {/* Mobile drag handle */}
         <div className="sm:hidden flex justify-center pt-2.5 pb-1 flex-shrink-0 bg-white">
-          <div className="w-10 h-1 rounded-full bg-[var(--color-border-strong)]" />
+          <div className="w-10 h-1 rounded-full bg-line-strong" />
         </div>
 
-        {/* Action Progress Bar when loading */}
         <ProgressBar loading={loading} height="h-1" />
 
-        {/* Modal Header */}
-        <div className="flex items-center justify-between px-5 py-3.5 sm:px-6 sm:py-4 border-b border-[var(--color-border)] flex-shrink-0 bg-white">
+        {/* Header */}
+        <div className="flex items-center justify-between px-5 py-3.5 sm:px-6 sm:py-4 bg-white border-b border-line flex-shrink-0">
           <div>
-            <h3 className="text-base sm:text-lg font-bold text-[var(--color-text-900)] font-display flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-[var(--color-primary-brand)] inline-block" />
-              Tambah Dompet / Rekening
+            <h3 className="text-lg sm:text-xl font-extrabold text-ink font-display tracking-tight">
+              {editingWallet ? "Edit dompet" : "Tambah dompet"}
             </h3>
-            <p className="text-xs text-[var(--color-text-500)] mt-0.5">
-              Simpan akun bank, dompet digital, atau uang tunai Anda.
+            <p className="text-xs text-muted">
+              {editingWallet
+                ? "Ubah nama, jenis akun, atau warna kartu dompetmu."
+                : "Simpan rekening bank, e-wallet, atau uang tunai kamu."}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--color-text-400)] hover:text-[var(--color-text-700)] hover:bg-[var(--color-canvas)] transition-colors cursor-pointer"
-            aria-label="Tutup modal"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          {!loading && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-9 h-9 rounded-full bg-neutral-soft hover:bg-line flex items-center justify-center text-ink transition-colors cursor-pointer"
+              aria-label="Tutup modal"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
         </div>
 
         {/* Scrollable Form Body */}
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto px-5 py-4 sm:px-6 sm:py-5 space-y-4">
+        <form
+          id="wallet-modal-form"
+          onSubmit={handleSubmit}
+          className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5"
+        >
           {errorMsg && (
-            <div className="p-3 text-xs rounded-xl bg-[var(--color-error-bg)] text-[var(--color-error)] border border-[#ffdad6] font-medium">
-              {errorMsg}
+            <div className="p-3.5 rounded-2xl bg-loss-soft text-loss text-xs font-bold flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+              <span>{errorMsg}</span>
             </div>
           )}
 
-          {/* ── Live Card Preview ── */}
-          <div className="p-3.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-canvas)]">
-            <span className="text-[10px] font-bold text-[var(--color-text-400)] uppercase tracking-wider block mb-2">
-              Pratinjau Tampilan Kartu
-            </span>
-            <div className="card-metric flex flex-col gap-1.5 p-3.5 bg-white border border-[var(--color-border)] rounded-xl shadow-xs">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold text-[var(--color-text-500)] uppercase tracking-wide">
-                  {type === "bank" ? "Bank" : type === "e_wallet" ? "E-Wallet" : type === "cash" ? "Tunai" : "Investasi"}
-                </span>
+          {/* Live Bank-Card Preview */}
+          <div
+            className="rounded-[1.75rem] p-5 flex flex-col justify-between min-h-[140px] transition-colors"
+            style={{ backgroundColor: cardBg, color: cardText }}
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5 min-w-0">
                 <span
-                  className="w-6 h-6 rounded-md flex items-center justify-center text-white text-xs font-bold shadow-xs transition-colors"
-                  style={{ backgroundColor: color }}
+                  className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0"
+                  style={{ backgroundColor: "rgba(255,255,255,0.18)" }}
                 >
-                  {name.trim() ? name.trim()[0].toUpperCase() : "D"}
+                  <PreviewIcon className="w-5 h-5" />
                 </span>
+                <div className="min-w-0">
+                  <p className="font-bold font-display text-base truncate">
+                    {name.trim() || "Nama dompet kamu"}
+                  </p>
+                  <p className="text-xs opacity-70">{previewTypeLabel}</p>
+                </div>
               </div>
-              <p className="font-display font-bold text-sm text-[var(--color-text-900)] truncate">
-                {name.trim() || "Nama Dompet Anda"}
+              <span className="text-[11px] font-bold opacity-60 uppercase tracking-wider">
+                Pratinjau
+              </span>
+            </div>
+
+            <div className="mt-4">
+              <p className="text-xs opacity-70">{editingWallet ? "Saldo saat ini" : "Saldo awal"}</p>
+              <p className="text-2xl font-extrabold font-display tabular-nums tracking-tight">
+                {formatRupiah(editingWallet ? editingWallet.balance || 0 : balanceNumber)}
               </p>
-              <div className="flex items-center justify-between pt-1 border-t border-[var(--color-canvas)]">
-                <span className="text-[11px] text-[var(--color-text-400)]">Saldo Awal</span>
-                <span className="font-bold font-display tabular-nums text-xs text-[var(--color-text-900)]">
-                  {formatRupiah(balanceNumber)}
-                </span>
-              </div>
             </div>
           </div>
 
-          {/* ── Quick Templates ── */}
+          {/* Quick Templates */}
           <div>
-            <div className="flex items-center gap-1.5 mb-2">
-              <Sparkles className="w-3.5 h-3.5 text-[var(--color-primary-brand)]" />
-              <label className="text-xs font-semibold text-[var(--color-text-700)]">
-                Pilih Cepat Rekening Populer
-              </label>
-            </div>
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1.5 scrollbar-none -mx-1 px-1">
-              {QUICK_TEMPLATES.map((tpl) => (
-                <button
-                  key={tpl.name}
-                  type="button"
-                  onClick={() => handleApplyTemplate(tpl)}
-                  className={`text-xs font-semibold px-2.5 py-1 rounded-lg border whitespace-nowrap transition-all cursor-pointer ${
-                    name.toLowerCase() === tpl.name.toLowerCase()
-                      ? "bg-[var(--color-primary-brand)] text-white border-[var(--color-primary-brand)] shadow-xs"
-                      : "bg-white text-[var(--color-text-700)] border-[var(--color-border)] hover:border-[var(--color-primary-brand)] hover:text-[var(--color-primary-brand)]"
-                  }`}
-                >
-                  {tpl.name}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* ── Wallet Name Input ── */}
-          <div>
-            <label className="text-xs font-semibold text-[var(--color-text-700)] uppercase tracking-wide block mb-1.5">
-              Nama Dompet / Rekening <span className="text-[var(--color-expense)]">*</span>
+            <label className="text-xs font-bold text-muted uppercase tracking-wider block mb-2 px-1">
+              Pilih cepat
             </label>
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Contoh: BCA Tabungan, GoPay Utama, Dompet Fisik"
-              className="w-full px-3.5 py-2.5 rounded-xl border border-[var(--color-border-strong)] bg-white text-sm text-[var(--color-text-900)] placeholder:text-[var(--color-text-400)] input-emerald"
-              autoFocus
-            />
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+              {QUICK_TEMPLATES.map((tpl) => {
+                const active = name.toLowerCase() === tpl.name.toLowerCase();
+                return (
+                  <button
+                    key={tpl.name}
+                    type="button"
+                    onClick={() => handleApplyTemplate(tpl)}
+                    className={`h-9 px-3.5 rounded-full text-xs font-bold whitespace-nowrap transition-all cursor-pointer active:scale-95 ${
+                      active
+                        ? "bg-ink text-white"
+                        : "bg-white text-ink border border-line hover:border-line-strong"
+                    }`}
+                  >
+                    {tpl.name}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          {/* ── Account Type Selector (Responsive Grid) ── */}
-          <div>
-            <label className="text-xs font-semibold text-[var(--color-text-700)] uppercase tracking-wide block mb-1.5">
-              Jenis Akun
+          {/* Wallet Name & Balance */}
+          <div className="rounded-3xl bg-white border border-line p-4 sm:p-5 space-y-4">
+            <div>
+              <label className="text-xs font-bold text-muted uppercase tracking-wider block mb-1.5">
+                Nama dompet <span className="text-loss">*</span>
+              </label>
+              <input
+                type="text"
+                value={name}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  setErrorMsg("");
+                }}
+                placeholder="Contoh: BCA Tabungan, GoPay, Dompet"
+                className="w-full h-11 px-4 rounded-2xl border border-line bg-canvas focus:bg-white text-sm font-medium text-ink placeholder:text-subtle focus:border-ink focus:outline-none"
+                autoFocus
+              />
+            </div>
+
+            {!editingWallet && (
+              <div>
+                <label className="text-xs font-bold text-muted uppercase tracking-wider block mb-1.5">
+                  Saldo awal
+                </label>
+                <div className="relative flex items-center">
+                  <span className="absolute left-4 text-base font-extrabold text-subtle font-display">
+                    Rp
+                  </span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={rawBalance ? parseInt(rawBalance, 10).toLocaleString("id-ID") : ""}
+                    onChange={(e) => handleBalanceChange(e.target.value)}
+                    placeholder="0"
+                    className="w-full h-12 pl-12 pr-4 rounded-2xl border border-line bg-canvas focus:bg-white text-lg font-extrabold tabular-nums text-ink font-display focus:border-ink focus:outline-none"
+                  />
+                </div>
+                <p className="text-[11px] text-muted mt-1.5">
+                  Bisa dimulai dari Rp 0 atau isi saldo yang ada sekarang.
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* Account Type Selector */}
+          <div className="space-y-2">
+            <label className="text-xs font-bold text-muted uppercase tracking-wider block px-1">
+              Jenis akun
             </label>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {WALLET_TYPES.map((t) => {
@@ -297,25 +411,25 @@ export default function WalletModal({ isOpen, onClose, onSuccess, userId }: Wall
                       else if (t.id === "cash") setIcon("banknote");
                       else setIcon("trending-up");
                     }}
-                    className={`flex flex-col items-center sm:items-start p-2.5 rounded-xl border text-center sm:text-left transition-all cursor-pointer ${
+                    className={`flex flex-col items-start p-3 rounded-2xl border text-left transition-all cursor-pointer ${
                       isSelected
-                        ? "border-[var(--color-primary-brand)] bg-[var(--color-income-bg)] shadow-xs"
-                        : "border-[var(--color-border)] hover:bg-[var(--color-canvas)]"
+                        ? "border-ink bg-ink text-white"
+                        : "border-line bg-white text-ink hover:border-line-strong"
                     }`}
                   >
-                    <div
-                      className={`w-7 h-7 rounded-lg flex items-center justify-center mb-1.5 ${
-                        isSelected
-                          ? "bg-[var(--color-primary-brand)] text-white"
-                          : "bg-[var(--color-canvas)] text-[var(--color-text-500)]"
+                    <span
+                      className={`w-8 h-8 rounded-full flex items-center justify-center mb-2 ${
+                        isSelected ? "bg-lime text-ink" : "bg-neutral-soft text-ink"
                       }`}
                     >
                       <IconComp className="w-4 h-4" />
-                    </div>
-                    <p className={`text-xs font-bold leading-tight ${isSelected ? "text-[var(--color-primary-brand)]" : "text-[var(--color-text-900)]"}`}>
-                      {t.label}
-                    </p>
-                    <p className="text-[10px] text-[var(--color-text-400)] mt-0.5 hidden sm:block truncate w-full">
+                    </span>
+                    <p className="text-xs font-bold leading-tight">{t.label}</p>
+                    <p
+                      className={`text-[10px] mt-0.5 truncate w-full ${
+                        isSelected ? "text-white/65" : "text-muted"
+                      }`}
+                    >
                       {t.desc}
                     </p>
                   </button>
@@ -324,78 +438,53 @@ export default function WalletModal({ isOpen, onClose, onSuccess, userId }: Wall
             </div>
           </div>
 
-          {/* ── Initial Balance Input ── */}
-          <div>
-            <label className="text-xs font-semibold text-[var(--color-text-700)] uppercase tracking-wide block mb-1.5">
-              Saldo Awal Saat Ini
+          {/* Color Palette */}
+          <div className="space-y-2">
+            <label className="text-xs font-bold text-muted uppercase tracking-wider block px-1">
+              Warna kartu
             </label>
-            <div className="relative flex items-center">
-              <span className="absolute left-3.5 text-sm font-bold text-[var(--color-text-500)] font-display">
-                Rp
-              </span>
-              <input
-                type="text"
-                inputMode="numeric"
-                value={rawBalance ? parseInt(rawBalance, 10).toLocaleString("id-ID") : ""}
-                onChange={(e) => handleBalanceChange(e.target.value)}
-                placeholder="0"
-                className="w-full pl-11 pr-3.5 py-2.5 rounded-xl border border-[var(--color-border-strong)] bg-white text-base font-bold tabular-nums text-[var(--color-text-900)] input-emerald font-display"
-              />
+            <div className="flex items-center gap-2.5 flex-wrap px-1">
+              {PRESET_COLORS.map((c) => {
+                const selected = color === c.hex;
+                return (
+                  <button
+                    key={c.hex}
+                    type="button"
+                    onClick={() => setColor(c.hex)}
+                    title={c.label}
+                    aria-label={c.label}
+                    className={`w-8 h-8 rounded-full flex items-center justify-center transition-transform hover:scale-110 cursor-pointer ${
+                      selected ? "ring-2 ring-offset-2 ring-ink" : ""
+                    }`}
+                    style={{ backgroundColor: c.hex }}
+                  >
+                    {selected && <Check className="w-4 h-4 text-white stroke-[3]" />}
+                  </button>
+                );
+              })}
             </div>
-            <p className="text-[11px] text-[var(--color-text-400)] mt-1">
-              Bisa dimulai dari Rp 0 atau nominal uang yang ada saat ini.
-            </p>
-          </div>
-
-          {/* ── Color Palette ── */}
-          <div>
-            <label className="text-xs font-semibold text-[var(--color-text-700)] uppercase tracking-wide block mb-1.5">
-              Warna Kartu Dompet
-            </label>
-            <div className="flex items-center gap-2.5 flex-wrap">
-              {PRESET_COLORS.map((c) => (
-                <button
-                  key={c.hex}
-                  type="button"
-                  onClick={() => setColor(c.hex)}
-                  title={c.label}
-                  className="w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center transition-all hover:scale-110 relative cursor-pointer"
-                  style={{ backgroundColor: c.hex }}
-                >
-                  {color === c.hex && (
-                    <Check className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-white stroke-[3]" />
-                  )}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* ── Footer Actions (Responsive Buttons) ── */}
-          <div className="pt-3 border-t border-[var(--color-border)] flex flex-col-reverse sm:flex-row items-center justify-end gap-2.5">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={loading}
-              className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-[var(--color-border)] text-xs font-semibold text-[var(--color-text-700)] hover:bg-[var(--color-canvas)] transition-colors cursor-pointer text-center"
-            >
-              Batal
-            </button>
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full sm:w-auto flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-[var(--color-primary-brand)] hover:bg-[var(--color-primary-dark)] active:scale-[0.99] text-white text-xs font-semibold transition-all disabled:opacity-60 cursor-pointer btn-primary"
-            >
-              {loading ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  Menyimpan...
-                </>
-              ) : (
-                "Simpan Dompet"
-              )}
-            </button>
           </div>
         </form>
+
+        {/* Sticky Footer */}
+        <div className="px-5 py-3.5 sm:px-6 sm:py-4 bg-white border-t border-line flex items-center gap-2.5 flex-shrink-0 pb-[max(0.9rem,env(safe-area-inset-bottom))]">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={loading}
+            className="h-12 px-5 rounded-full border border-line-strong bg-white hover:bg-neutral-soft text-ink text-sm font-bold transition-colors cursor-pointer"
+          >
+            Batal
+          </button>
+          <button
+            type="submit"
+            form="wallet-modal-form"
+            disabled={loading}
+            className="flex-1 h-12 rounded-full bg-lime hover:bg-lime-hover text-ink text-sm font-extrabold transition-all active:scale-[0.98] disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2"
+          >
+            {loading ? "Menyimpan..." : editingWallet ? "Simpan perubahan" : "Simpan dompet"}
+          </button>
+        </div>
       </div>
     </div>
   );

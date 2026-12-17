@@ -1,48 +1,36 @@
 // app/auth/layout.tsx
 import type { Metadata } from "next";
-import Image from "next/image";
-import { ShieldCheck } from "lucide-react";
+import Link from "next/link";
 
 export const metadata: Metadata = {
-  title: "Autentikasi",
+  title: "Masuk & Daftar",
 };
 
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="min-h-screen bg-[var(--color-surface)] flex flex-col">
-      {/* Top bar */}
-      <header className="flex items-center justify-between px-6 py-4">
-        {/* Logo */}
-        <div className="flex items-center gap-2">
-          <div className="w-8 h-8 bg-[var(--color-primary-brand)] rounded-lg flex items-center justify-center">
-            <span className="text-white font-bold text-sm font-display">D</span>
+    <div className="min-h-screen bg-canvas flex flex-col justify-between">
+      <header className="max-w-[1160px] w-full mx-auto px-5 sm:px-8 h-16 flex items-center justify-between">
+        <Link href="/" className="flex items-center gap-2.5">
+          <div className="w-9 h-9 bg-ink rounded-full flex items-center justify-center">
+            <span className="text-lime font-extrabold text-base font-display">D</span>
           </div>
-          <span className="font-display font-bold text-[var(--color-primary-dark)] text-lg">DompetKu</span>
-        </div>
-
-        {/* Security badge */}
-        <div className="flex items-center gap-1.5 text-xs text-[var(--color-text-500)] font-semibold tracking-wide uppercase">
-          <ShieldCheck className="w-4 h-4 text-[var(--color-primary-brand)]" />
-          256-bit Financial Encryption
-        </div>
+          <span className="font-display font-extrabold text-ink text-lg tracking-tight">
+            DompetKu
+          </span>
+        </Link>
+        <span className="text-xs font-bold text-muted hidden sm:inline">
+          Catat keuangan tanpa ribet
+        </span>
       </header>
 
-      {/* Main content */}
-      <main className="flex-1 flex">{children}</main>
+      <main className="flex-1 flex items-center justify-center px-4 py-6 sm:py-10">
+        {children}
+      </main>
 
-      {/* Footer */}
-      <footer className="py-4 px-6 flex items-center justify-between text-xs text-[var(--color-text-500)]">
-        <div className="flex items-center gap-1">
-          <ShieldCheck className="w-3.5 h-3.5" />
-          Bank-Grade Security Standards
-        </div>
-        <div className="flex items-center gap-4">
-          <span>🌐 English (US)</span>
-          <a href="#" className="hover:text-[var(--color-primary-brand)]">Privacy Policy</a>
-          <a href="#" className="hover:text-[var(--color-primary-brand)]">Help &amp; Support</a>
-        </div>
+      <footer className="max-w-[1160px] w-full mx-auto px-5 sm:px-8 py-5 flex items-center justify-between text-xs text-subtle">
+        <span>DompetKu © 2026</span>
+        <span>Sesi aman otomatis 6 jam</span>
       </footer>
     </div>
   );
 }
-

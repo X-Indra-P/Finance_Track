@@ -3,7 +3,7 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { X, SlidersHorizontal, ArrowUpRight, ArrowDownRight, Check, AlertCircle } from "lucide-react";
+import { X, AlertCircle } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import type { Wallet as WalletType } from "@/types/database";
 import ProgressBar from "@/components/ui/ProgressBar";
@@ -37,7 +37,6 @@ export default function WalletAdjustmentModal({
   const [errorMsg, setErrorMsg] = useState("");
   const [showConfirmAlert, setShowConfirmAlert] = useState(false);
 
-  // Initialize input with current wallet balance when opened
   useEffect(() => {
     if (wallet && isOpen) {
       setRawActualBalance(Math.round(wallet.balance || 0).toString());
@@ -46,17 +45,20 @@ export default function WalletAdjustmentModal({
     }
   }, [wallet, isOpen]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !loading && !showConfirmAlert) onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, loading, showConfirmAlert, onClose]);
+
   if (!isOpen || !wallet) return null;
 
   const currentBalance = wallet.balance || 0;
   const actualBalance = rawActualBalance !== "" ? parseInt(rawActualBalance, 10) : 0;
   const difference = actualBalance - currentBalance;
-
-  const handleBalanceChange = (val: string) => {
-    const numeric = val.replace(/\D/g, "");
-    setRawActualBalance(numeric);
-    setErrorMsg("");
-  };
 
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -65,13 +67,10 @@ export default function WalletAdjustmentModal({
       setErrorMsg("Masukkan saldo aktual saat ini.");
       return;
     }
-
     if (difference === 0) {
       setErrorMsg("Saldo aktual sama persis dengan saldo tercatat (tidak ada selisih).");
       return;
     }
-
-    // Crucial action check: Large difference >= 5,000,000
     if (Math.abs(difference) >= 5_000_000) {
       setShowConfirmAlert(true);
       return;
@@ -110,7 +109,7 @@ export default function WalletAdjustmentModal({
 
       showSuccess(
         "Saldo Berhasil Dikoreksi!",
-        `Saldo ${wallet.name} kini disesuaikan menjadi ${formatRupiah(actualBalance)}.`
+        `Saldo ${wallet.name} disesuaikan menjadi ${formatRupiah(actualBalance)}.`
       );
 
       if (onSuccess) onSuccess();
@@ -128,196 +127,157 @@ export default function WalletAdjustmentModal({
   return (
     <>
       <div
-        className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200"
+        className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150"
         onClick={loading ? undefined : onClose}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Koreksi saldo dompet"
       >
         <div
-          className="w-full sm:w-[500px] sm:max-w-[92vw] bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 shadow-2xl max-h-[92vh] sm:max-h-[88vh] flex flex-col overflow-hidden animate-in slide-in-from-bottom-4 duration-200"
+          className="w-full sm:w-[480px] sm:max-w-[94vw] bg-canvas rounded-t-[2rem] sm:rounded-[2rem] border border-line shadow-2xl max-h-[92vh] sm:max-h-[88vh] flex flex-col overflow-hidden animate-in slide-in-from-bottom-4 duration-200"
           onClick={(e) => e.stopPropagation()}
         >
-          {/* Mobile indicator */}
           <div className="sm:hidden flex justify-center pt-2.5 pb-1 flex-shrink-0 bg-white">
-            <div className="w-10 h-1 rounded-full bg-slate-300" />
+            <div className="w-10 h-1 rounded-full bg-line-strong" />
           </div>
 
           <ProgressBar loading={loading} height="h-1" />
 
           {/* Header */}
-          <div className="flex items-center justify-between px-5 py-3.5 sm:px-6 sm:py-4 border-b border-slate-100 flex-shrink-0 bg-white">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-700">
-                <SlidersHorizontal className="w-4 h-4" />
-              </div>
-              <div>
-                <h3 className="text-base sm:text-lg font-bold text-slate-900 font-display">
-                  Koreksi Saldo Dompet
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Sesuaikan saldo akun agar cocok dengan saldo riil bank/e-wallet Anda.
-                </p>
-              </div>
+          <div className="flex items-center justify-between px-5 py-3.5 sm:px-6 sm:py-4 bg-white border-b border-line flex-shrink-0">
+            <div>
+              <h3 className="text-lg sm:text-xl font-extrabold text-ink font-display tracking-tight">
+                Koreksi saldo
+              </h3>
+              <p className="text-xs text-muted">
+                Sesuaikan saldo {wallet.name} (tidak dihitung pemasukan/pengeluaran).
+              </p>
             </div>
             {!loading && (
               <button
                 type="button"
                 onClick={onClose}
-                className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+                className="w-9 h-9 rounded-full bg-neutral-soft hover:bg-line flex items-center justify-center text-ink transition-colors cursor-pointer"
+                aria-label="Tutup"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             )}
           </div>
 
-          {/* Form */}
-          <form onSubmit={handleFormSubmit} className="flex-1 overflow-y-auto px-5 py-4 sm:px-6 sm:py-5 space-y-4.5">
+          {/* Body */}
+          <form
+            id="wallet-adjustment-form"
+            onSubmit={handleFormSubmit}
+            className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5"
+          >
             {errorMsg && (
-              <div className="p-3 text-xs rounded-xl bg-rose-50 text-rose-700 border border-rose-200 font-medium flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 flex-shrink-0 text-rose-600" />
+              <div className="p-3.5 rounded-2xl bg-loss-soft text-loss text-xs font-bold flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
                 <span>{errorMsg}</span>
               </div>
             )}
 
-            {/* Target Wallet Banner */}
-            <div className="p-3.5 rounded-2xl border border-slate-200/90 bg-slate-50/70 flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div
-                  className="w-10 h-10 rounded-xl flex items-center justify-center text-white text-xs font-bold shadow-xs flex-shrink-0"
-                  style={{ backgroundColor: wallet.color || "#047857" }}
-                >
-                  {wallet.name[0]?.toUpperCase()}
-                </div>
-                <div>
-                  <p className="text-sm font-bold text-slate-900 font-display">{wallet.name}</p>
-                  <p className="text-xs text-slate-500">Saldo Tercatat Saat Ini</p>
-                </div>
-              </div>
-              <div className="text-right">
-                <p className="text-base font-extrabold font-display tabular-nums text-slate-900">
+            {/* Current vs Actual */}
+            <div className="rounded-3xl bg-white border border-line p-5 space-y-4">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold text-muted uppercase tracking-wider">
+                  Saldo tercatat di aplikasi
+                </span>
+                <strong className="text-sm text-ink font-display tabular-nums">
                   {formatRupiah(currentBalance)}
-                </p>
+                </strong>
               </div>
-            </div>
 
-            {/* Actual Balance Input */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-600 uppercase tracking-wider block">
-                Saldo Riil / Sebenarnya (Rp) <span className="text-rose-500">*</span>
-              </label>
-              <div className="relative">
-                <span className="absolute left-4 top-1/2 -translate-y-1/2 text-lg font-bold text-slate-400 font-display">
-                  Rp
-                </span>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  value={rawActualBalance !== "" ? parseInt(rawActualBalance, 10).toLocaleString("id-ID") : ""}
-                  onChange={(e) => handleBalanceChange(e.target.value)}
-                  placeholder="0"
-                  className="w-full pl-12 pr-4 py-3 rounded-xl border border-slate-200 text-xl font-extrabold font-display text-slate-900 tabular-nums focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 transition-all bg-white"
-                  autoFocus
-                />
+              <div>
+                <label className="text-xs font-bold text-muted uppercase tracking-wider block mb-1.5">
+                  Saldo aktual sebenarnya <span className="text-loss">*</span>
+                </label>
+                <div className="relative">
+                  <span className="absolute left-4 top-1/2 -translate-y-1/2 text-2xl font-extrabold text-subtle font-display">
+                    Rp
+                  </span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    autoFocus
+                    value={
+                      rawActualBalance !== ""
+                        ? parseInt(rawActualBalance, 10).toLocaleString("id-ID")
+                        : ""
+                    }
+                    onChange={(e) => {
+                      setRawActualBalance(e.target.value.replace(/\D/g, ""));
+                      setErrorMsg("");
+                    }}
+                    placeholder="0"
+                    className="w-full pl-14 pr-4 py-3 text-3xl font-extrabold font-display rounded-2xl border border-line bg-canvas focus:bg-white text-ink focus:border-ink focus:outline-none tabular-nums tracking-tight"
+                  />
+                </div>
               </div>
-              <p className="text-[11px] text-slate-400">
-                Masukkan saldo akhir yang tertera pada aplikasi perbankan atau uang fisik Anda.
-              </p>
-            </div>
 
-            {/* Difference / Live Calculation Card */}
-            <div
-              className={`p-4 rounded-2xl border transition-all ${
-                difference > 0
-                  ? "bg-emerald-50/70 border-emerald-200 text-emerald-900"
-                  : difference < 0
-                  ? "bg-rose-50/70 border-rose-200 text-rose-900"
-                  : "bg-slate-50 border-slate-200 text-slate-700"
-              }`}
-            >
-              <div className="flex items-center justify-between text-xs mb-1">
-                <span className="font-semibold uppercase tracking-wider">
-                  Kalkulasi Selisih Koreksi:
-                </span>
-                {difference !== 0 && (
-                  <span
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold ${
-                      difference > 0
-                        ? "bg-emerald-100 text-emerald-800"
-                        : "bg-rose-100 text-rose-800"
+              {difference !== 0 && (
+                <div className="p-3.5 rounded-2xl bg-neutral-soft flex items-center justify-between text-xs">
+                  <span className="font-bold text-muted">Selisih penyesuaian</span>
+                  <strong
+                    className={`text-sm font-display tabular-nums ${
+                      difference > 0 ? "text-gain" : "text-loss"
                     }`}
                   >
-                    {difference > 0 ? (
-                      <>
-                        <ArrowDownRight className="w-3 h-3" /> Pemasukan Penyesuaian
-                      </>
-                    ) : (
-                      <>
-                        <ArrowUpRight className="w-3 h-3" /> Pengeluaran Penyesuaian
-                      </>
-                    )}
-                  </span>
-                )}
-              </div>
-
-              <div className="text-2xl font-extrabold font-display tabular-nums tracking-tight">
-                {difference > 0 ? "+" : ""}
-                {formatRupiah(difference)}
-              </div>
-
-              <p className="text-[11px] mt-1.5 opacity-80 leading-relaxed">
-                {difference > 0
-                  ? "Sistem akan mencatat mutasi pemasukan sebesar selisih ini agar total aset Anda tetap seimbang dan akurat."
-                  : difference < 0
-                  ? "Sistem akan mencatat mutasi pengeluaran penyesuaian sebesar selisih ini agar total aset Anda sesuai saldo riil."
-                  : "Saldo yang Anda masukkan sama dengan saldo yang tercatat saat ini."}
-              </p>
+                    {difference > 0 ? "+" : "-"}
+                    {formatRupiah(Math.abs(difference))}
+                  </strong>
+                </div>
+              )}
             </div>
 
-            {/* Note Input */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-600 uppercase tracking-wider block">
-                Alasan / Catatan Penyesuaian (Opsional)
+            {/* Optional Note */}
+            <div className="rounded-3xl bg-white border border-line p-4 sm:p-5">
+              <label className="text-xs font-bold text-muted uppercase tracking-wider block mb-1.5">
+                Catatan koreksi (Opsional)
               </label>
               <input
                 type="text"
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
-                placeholder="Contoh: Bunga bank, admin bulanan, atau koreksi kembalian"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/20 bg-white"
+                placeholder="Contoh: Selisih bunga bank, lupa catat parkir..."
+                className="w-full h-11 px-4 rounded-2xl border border-line bg-canvas focus:bg-white text-sm text-ink placeholder:text-subtle focus:border-ink focus:outline-none"
               />
             </div>
-
-            {/* Footer Buttons */}
-            <div className="pt-3 border-t border-slate-100 flex items-center gap-3">
-              <button
-                type="button"
-                onClick={onClose}
-                disabled={loading}
-                className="flex-1 py-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50"
-              >
-                Batal
-              </button>
-              <button
-                type="submit"
-                disabled={loading || difference === 0}
-                className="flex-1 py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-bold shadow-xs hover:shadow-md transition-all active:scale-[0.99] disabled:opacity-50 cursor-pointer flex items-center justify-center gap-1.5"
-              >
-                {loading ? "Menyesuaikan..." : "Simpan Koreksi"}
-              </button>
-            </div>
           </form>
+
+          {/* Footer */}
+          <div className="px-5 py-3.5 sm:px-6 sm:py-4 bg-white border-t border-line flex items-center gap-2.5 flex-shrink-0 pb-[max(0.9rem,env(safe-area-inset-bottom))]">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={loading}
+              className="h-12 px-5 rounded-full border border-line-strong bg-white hover:bg-neutral-soft text-ink text-sm font-bold transition-colors cursor-pointer"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              form="wallet-adjustment-form"
+              disabled={loading || difference === 0 || rawActualBalance === ""}
+              className="flex-1 h-12 rounded-full bg-lime hover:bg-lime-hover text-ink text-sm font-extrabold transition-all active:scale-[0.98] disabled:opacity-50 cursor-pointer"
+            >
+              {loading ? "Menyimpan..." : "Simpan koreksi"}
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* Crucial Confirmation Dialog for large differences */}
       <ConfirmDialog
         isOpen={showConfirmAlert}
-        title="Konfirmasi Selisih Koreksi Besar"
-        description={`Anda akan melakukan penyesuaian saldo sebesar ${formatRupiah(
-          Math.abs(difference)
-        )} pada dompet "${wallet.name}". Saldo akan berubah dari ${formatRupiah(
-          currentBalance
-        )} menjadi ${formatRupiah(actualBalance)}. Lanjutkan?`}
-        confirmText="Ya, Simpan Koreksi"
-        cancelText="Batal &amp; Periksa"
+        title="Konfirmasi Selisih Besar"
+        description={`Anda akan menyesuaikan saldo "${wallet.name}" dengan selisih ${
+          difference > 0 ? "+" : "-"
+        }${formatRupiah(Math.abs(difference))} menjadi ${formatRupiah(
+          actualBalance
+        )}. Pastikan angka sudah benar.`}
+        confirmText="Ya, Sesuaikan"
+        cancelText="Periksa Lagi"
         variant="warning"
         loading={loading}
         onConfirm={executeAdjustment}
@@ -326,4 +286,3 @@ export default function WalletAdjustmentModal({
     </>
   );
 }
-

@@ -2,7 +2,7 @@
 "use client";
 
 import React, { useEffect } from "react";
-import { AlertTriangle, AlertCircle, Info, Trash2, LogOut, X, Loader2 } from "lucide-react";
+import { AlertTriangle, AlertCircle, Info, Trash2, LogOut, X } from "lucide-react";
 import ProgressBar from "./ProgressBar";
 
 export interface ConfirmDialogProps {
@@ -30,7 +30,6 @@ export default function ConfirmDialog({
   onConfirm,
   onClose,
 }: ConfirmDialogProps) {
-  // Close on Escape key
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -45,93 +44,77 @@ export default function ConfirmDialog({
   if (!isOpen) return null;
 
   const renderIcon = () => {
-    if (iconType === "trash") {
-      return <Trash2 className="w-6 h-6 text-rose-600" />;
-    }
-    if (iconType === "logout") {
-      return <LogOut className="w-6 h-6 text-amber-600" />;
-    }
-    if (variant === "destructive") {
-      return <AlertTriangle className="w-6 h-6 text-rose-600" />;
-    }
-    if (variant === "warning") {
-      return <AlertCircle className="w-6 h-6 text-amber-600" />;
-    }
-    return <Info className="w-6 h-6 text-emerald-700" />;
+    if (iconType === "trash") return <Trash2 className="w-5 h-5" />;
+    if (iconType === "logout") return <LogOut className="w-5 h-5" />;
+    if (variant === "destructive") return <AlertTriangle className="w-5 h-5" />;
+    if (variant === "warning") return <AlertCircle className="w-5 h-5" />;
+    return <Info className="w-5 h-5" />;
   };
 
   const getIconContainerStyle = () => {
     if (variant === "destructive" || iconType === "trash") {
-      return "bg-rose-50 border-rose-200 text-rose-600";
+      return "bg-loss-soft text-loss";
     }
     if (variant === "warning" || iconType === "logout") {
-      return "bg-amber-50 border-amber-200 text-amber-600";
+      return "bg-amber-100 text-amber-800";
     }
-    return "bg-emerald-50 border-emerald-200 text-emerald-700";
+    return "bg-lime text-ink";
   };
 
   const getConfirmButtonStyle = () => {
     if (variant === "destructive" || iconType === "trash") {
-      return "bg-rose-600 hover:bg-rose-700 focus-visible:ring-rose-500 text-white shadow-xs";
+      return "bg-loss hover:opacity-90 text-white";
     }
     if (variant === "warning" || iconType === "logout") {
-      return "bg-amber-600 hover:bg-amber-700 focus-visible:ring-amber-500 text-white shadow-xs";
+      return "bg-ink hover:bg-ink-soft text-white";
     }
-    return "bg-emerald-700 hover:bg-emerald-800 focus-visible:ring-emerald-600 text-white shadow-xs";
+    return "bg-lime hover:bg-lime-hover text-ink";
   };
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200"
+      className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150"
       onClick={loading ? undefined : onClose}
       role="dialog"
       aria-modal="true"
     >
       <div
-        className="relative w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200"
+        className="relative w-full max-w-md bg-white rounded-[2rem] border border-line shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Loading Progress Bar at the top of the dialog */}
-        <ProgressBar loading={loading} height="h-1.5" />
+        <ProgressBar loading={loading} height="h-1" />
 
-        <div className="p-6">
-          <div className="flex items-start gap-4">
-            {/* Visual Icon Container */}
+        <div className="p-6 sm:p-7">
+          <div className="flex items-start justify-between gap-3">
             <div
-              className={`w-12 h-12 rounded-2xl border flex items-center justify-center flex-shrink-0 shadow-xs ${getIconContainerStyle()}`}
+              className={`w-12 h-12 rounded-full flex items-center justify-center flex-shrink-0 ${getIconContainerStyle()}`}
             >
               {renderIcon()}
             </div>
 
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center justify-between">
-                <h3 className="text-base sm:text-lg font-bold text-slate-900 font-display">
-                  {title}
-                </h3>
-                {!loading && (
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
-                    aria-label="Tutup"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                )}
-              </div>
-              <p className="text-xs sm:text-sm text-slate-500 mt-2 leading-relaxed">
-                {description}
-              </p>
-            </div>
+            {!loading && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="w-9 h-9 rounded-full bg-neutral-soft hover:bg-line flex items-center justify-center text-ink transition-colors cursor-pointer"
+                aria-label="Tutup"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
           </div>
 
-          {/* Action Buttons */}
-          <div className="flex items-center justify-end gap-2.5 mt-6 pt-4 border-t border-slate-100">
+          <h3 className="text-lg sm:text-xl font-extrabold text-ink font-display tracking-tight mt-4">
+            {title}
+          </h3>
+          <p className="text-sm text-muted mt-2 leading-relaxed">{description}</p>
+
+          <div className="flex items-center gap-2.5 mt-6">
             <button
               type="button"
               onClick={onClose}
               disabled={loading}
-              className="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-semibold transition-colors disabled:opacity-50 cursor-pointer"
+              className="flex-1 h-11 px-4 rounded-full border border-line-strong bg-white hover:bg-neutral-soft text-ink text-sm font-bold transition-colors disabled:opacity-50 cursor-pointer"
             >
               {cancelText}
             </button>
@@ -139,10 +122,9 @@ export default function ConfirmDialog({
               type="button"
               onClick={onConfirm}
               disabled={loading}
-              className={`inline-flex items-center justify-center gap-1.5 px-4 sm:px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all active:scale-[0.99] disabled:opacity-60 cursor-pointer ${getConfirmButtonStyle()}`}
+              className={`flex-1 h-11 px-5 rounded-full text-sm font-extrabold transition-all active:scale-[0.98] disabled:opacity-60 cursor-pointer ${getConfirmButtonStyle()}`}
             >
-              {loading && <Loader2 className="w-4 h-4 animate-spin" />}
-              {confirmText}
+              {loading ? "Memproses..." : confirmText}
             </button>
           </div>
         </div>
@@ -150,4 +132,3 @@ export default function ConfirmDialog({
     </div>
   );
 }
-

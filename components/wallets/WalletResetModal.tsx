@@ -49,6 +49,15 @@ export default function WalletResetModal({
     }
   }, [isOpen, defaultWalletId, wallets]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !loading && !showConfirmAlert) onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, loading, showConfirmAlert, onClose]);
+
   if (!isOpen) return null;
 
   const selectedWallet = wallets.find((w) => w.id === selectedWalletId) || null;
@@ -117,40 +126,37 @@ export default function WalletResetModal({
   return (
     <>
       <div
-        className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200"
+        className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150"
         onClick={loading ? undefined : onClose}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Reset saldo dompet"
       >
         <div
-          className="w-full sm:w-[480px] sm:max-w-[92vw] bg-white rounded-t-3xl sm:rounded-2xl border border-slate-200 shadow-2xl max-h-[92vh] sm:max-h-[88vh] flex flex-col overflow-hidden animate-in slide-in-from-bottom-4 duration-200"
+          className="w-full sm:w-[480px] sm:max-w-[94vw] bg-canvas rounded-t-[2rem] sm:rounded-[2rem] border border-line shadow-2xl max-h-[92vh] sm:max-h-[88vh] flex flex-col overflow-hidden animate-in slide-in-from-bottom-4 duration-200"
           onClick={(e) => e.stopPropagation()}
         >
-          {/* Mobile drag handle */}
           <div className="sm:hidden flex justify-center pt-2.5 pb-1 flex-shrink-0 bg-white">
-            <div className="w-10 h-1 rounded-full bg-slate-300" />
+            <div className="w-10 h-1 rounded-full bg-line-strong" />
           </div>
 
           <ProgressBar loading={loading} height="h-1" />
 
           {/* Header */}
-          <div className="flex items-center justify-between px-5 py-3.5 sm:px-6 sm:py-4 border-b border-slate-100 flex-shrink-0 bg-white">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600">
-                <RotateCcw className="w-4 h-4" />
-              </div>
-              <div>
-                <h3 className="text-base sm:text-lg font-bold text-slate-900 font-display">
-                  Reset Saldo Dompet
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Kembalikan saldo dompet terpilih menjadi Rp 0 secara instan.
-                </p>
-              </div>
+          <div className="flex items-center justify-between px-5 py-3.5 sm:px-6 sm:py-4 bg-white border-b border-line flex-shrink-0">
+            <div>
+              <h3 className="text-lg sm:text-xl font-extrabold text-ink font-display tracking-tight">
+                Reset saldo
+              </h3>
+              <p className="text-xs text-muted">
+                Kembalikan saldo dompet ke Rp 0 tanpa menambah pengeluaran.
+              </p>
             </div>
             {!loading && (
               <button
                 type="button"
                 onClick={onClose}
-                className="text-slate-400 hover:text-slate-600 p-1.5 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer"
+                className="w-9 h-9 rounded-full bg-neutral-soft hover:bg-line flex items-center justify-center text-ink transition-colors cursor-pointer"
                 aria-label="Tutup"
               >
                 <X className="w-4 h-4" />
@@ -158,19 +164,22 @@ export default function WalletResetModal({
             )}
           </div>
 
-          {/* Form Body */}
-          <form onSubmit={handleFormSubmit} className="p-5 sm:p-6 space-y-4 overflow-y-auto">
+          {/* Body */}
+          <form
+            id="wallet-reset-form"
+            onSubmit={handleFormSubmit}
+            className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5"
+          >
             {errorMsg && (
-              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 text-rose-600 flex-shrink-0 mt-0.5" />
+              <div className="p-3.5 rounded-2xl bg-loss-soft text-loss text-xs font-bold flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
                 <span>{errorMsg}</span>
               </div>
             )}
 
-            {/* Wallet Picker */}
-            <div>
-              <label className="text-xs font-bold text-slate-500 uppercase tracking-wider block mb-2">
-                Pilih Dompet yang Akan Direset
+            <div className="space-y-2">
+              <label className="text-xs font-bold text-muted uppercase tracking-wider block px-1">
+                Pilih dompet
               </label>
               <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
                 {wallets.map((w) => {
@@ -184,35 +193,38 @@ export default function WalletResetModal({
                         setSelectedWalletId(w.id);
                         setErrorMsg("");
                       }}
-                      className={`w-full p-3 rounded-xl border text-left transition-all flex items-center justify-between gap-3 cursor-pointer ${
+                      className={`w-full p-3.5 rounded-2xl border text-left transition-all flex items-center justify-between gap-3 cursor-pointer ${
                         isSelected
-                          ? "border-rose-500 bg-rose-50/50 ring-2 ring-rose-500/15"
-                          : "border-slate-200 hover:border-slate-300 bg-white"
+                          ? "border-ink bg-ink text-white"
+                          : "border-line bg-white text-ink hover:border-line-strong"
                       }`}
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="flex items-center gap-3 min-w-0">
                         <span
-                          className="w-7 h-7 rounded-lg flex items-center justify-center text-white text-xs font-bold flex-shrink-0"
-                          style={{ backgroundColor: w.color || "#047857" }}
+                          className="w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold flex-shrink-0"
+                          style={{ backgroundColor: w.color || "#111413" }}
                         >
                           {w.name[0]?.toUpperCase()}
                         </span>
                         <div className="min-w-0">
-                          <p className="text-xs sm:text-sm font-bold text-slate-900 truncate">
-                            {w.name}
-                          </p>
-                          <p className="text-[11px] text-slate-500 tabular-nums">
-                            Saldo saat ini:{" "}
-                            <strong className={isZero ? "text-slate-400" : "text-slate-800"}>
-                              {formatRupiah(w.balance || 0)}
-                            </strong>
+                          <p className="text-sm font-bold truncate">{w.name}</p>
+                          <p
+                            className={`text-xs tabular-nums ${
+                              isSelected
+                                ? "text-white/70"
+                                : isZero
+                                ? "text-subtle"
+                                : "text-muted"
+                            }`}
+                          >
+                            Saldo: {formatRupiah(w.balance || 0)}
                           </p>
                         </div>
                       </div>
 
                       {isSelected && (
-                        <span className="w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center flex-shrink-0">
-                          <Check className="w-3 h-3" />
+                        <span className="w-6 h-6 rounded-full bg-lime text-ink flex items-center justify-center flex-shrink-0">
+                          <Check className="w-3.5 h-3.5 stroke-[3]" />
                         </span>
                       )}
                     </button>
@@ -221,69 +233,67 @@ export default function WalletResetModal({
               </div>
             </div>
 
-            {/* Preview Reset */}
             {selectedWallet && (
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between text-xs">
+              <div className="rounded-3xl bg-white border border-line p-4 flex items-center justify-between text-xs">
                 <div>
-                  <span className="text-slate-500 block">Saldo Sebelum</span>
-                  <span className="font-bold text-slate-800 tabular-nums text-sm">
+                  <span className="text-muted block">Saldo saat ini</span>
+                  <span className="font-extrabold text-ink tabular-nums text-base font-display">
                     {formatRupiah(currentBalance)}
                   </span>
                 </div>
-                <span className="text-slate-400 font-bold">→</span>
+                <span className="text-subtle font-bold text-base">→</span>
                 <div className="text-right">
-                  <span className="text-slate-500 block">Saldo Setelah Reset</span>
-                  <span className="font-extrabold text-rose-700 tabular-nums text-sm">
+                  <span className="text-muted block">Setelah reset</span>
+                  <span className="font-extrabold text-loss tabular-nums text-base font-display">
                     Rp 0
                   </span>
                 </div>
               </div>
             )}
 
-            {/* Optional Note */}
-            <div>
-              <label className="text-xs font-bold text-slate-500 uppercase tracking-wider block mb-1.5">
+            <div className="rounded-3xl bg-white border border-line p-4 sm:p-5">
+              <label className="text-xs font-bold text-muted uppercase tracking-wider block mb-1.5">
                 Catatan (Opsional)
               </label>
               <input
                 type="text"
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
-                placeholder="Contoh: Tutup buku bulan ini, Mulai saldo baru, dll."
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:border-rose-500 focus:outline-none focus:ring-2 focus:ring-rose-500/15"
+                placeholder="Contoh: Tutup buku bulan ini, mulai saldo baru..."
+                className="w-full h-11 px-4 rounded-2xl border border-line bg-canvas focus:bg-white text-sm text-ink placeholder:text-subtle focus:border-ink focus:outline-none"
               />
             </div>
-
-            {/* Footer Buttons */}
-            <div className="flex items-center gap-2.5 pt-2">
-              <button
-                type="button"
-                onClick={onClose}
-                disabled={loading}
-                className="flex-1 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
-              >
-                Batal
-              </button>
-              <button
-                type="submit"
-                disabled={loading || !selectedWallet || currentBalance === 0}
-                className="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-bold shadow-xs transition-all cursor-pointer flex items-center justify-center gap-1.5"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                Reset ke Rp 0
-              </button>
-            </div>
           </form>
+
+          {/* Footer */}
+          <div className="px-5 py-3.5 sm:px-6 sm:py-4 bg-white border-t border-line flex items-center gap-2.5 flex-shrink-0 pb-[max(0.9rem,env(safe-area-inset-bottom))]">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={loading}
+              className="h-12 px-5 rounded-full border border-line-strong bg-white hover:bg-neutral-soft text-ink text-sm font-bold transition-colors cursor-pointer"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              form="wallet-reset-form"
+              disabled={loading || !selectedWallet || currentBalance === 0}
+              className="flex-1 h-12 rounded-full bg-loss hover:opacity-90 disabled:opacity-45 text-white text-sm font-extrabold transition-all active:scale-[0.98] cursor-pointer flex items-center justify-center gap-2"
+            >
+              <RotateCcw className="w-4 h-4" />
+              Reset ke Rp 0
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* Crucial Alert Confirmation */}
       <ConfirmDialog
         isOpen={showConfirmAlert}
         title={`Reset Saldo ${selectedWallet?.name || "Dompet"}?`}
         description={`Saldo dompet "${selectedWallet?.name}" sebesar ${formatRupiah(
           currentBalance
-        )} akan dikembalikan menjadi Rp 0. Tindakan ini akan dicatat sebagai Penyesuaian Saldo di riwayat transaksi.`}
+        )} akan dikembalikan menjadi Rp 0. Tindakan ini tidak akan menambah pengeluaran bulanan.`}
         confirmText="Ya, Reset ke Rp 0"
         cancelText="Batal"
         variant="destructive"
@@ -294,4 +304,3 @@ export default function WalletResetModal({
     </>
   );
 }
-
