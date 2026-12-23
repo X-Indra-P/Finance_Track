@@ -7,7 +7,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { Eye, EyeOff, Clock, AlertCircle } from "lucide-react";
+import { Eye, EyeOff, Clock, AlertCircle, CheckCircle2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import ProgressBar from "@/components/ui/ProgressBar";
 
@@ -21,6 +21,21 @@ type FormData = z.infer<typeof schema>;
 function SessionExpiredBanner() {
   const searchParams = useSearchParams();
   const isExpired = searchParams.get("expired") === "1";
+  const isVerified = searchParams.get("verified") === "1";
+
+  if (isVerified) {
+    return (
+      <div className="mb-5 p-4 rounded-2xl bg-gain-soft text-gain text-xs flex items-start gap-2.5">
+        <CheckCircle2 className="w-4 h-4 flex-shrink-0 mt-0.5" />
+        <div>
+          <p className="font-bold">Email berhasil dikonfirmasi!</p>
+          <p className="mt-0.5 leading-relaxed">
+            Akun DompetKu kamu sudah aktif. Silakan masuk dengan email dan kata sandimu.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   if (!isExpired) return null;
 

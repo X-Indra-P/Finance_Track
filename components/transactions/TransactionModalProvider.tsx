@@ -1,7 +1,8 @@
 // components/transactions/TransactionModalProvider.tsx
 "use client";
 
-import React, { createContext, useContext, useState, useCallback } from "react";
+import React, { createContext, useContext, useState, useCallback, useEffect, Suspense } from "react";
+import { useSearchParams, useRouter, usePathname } from "next/navigation";
 import NewTransactionModal, { EditableTransaction } from "./NewTransactionModal";
 
 interface TransactionModalContextType {
@@ -18,6 +19,32 @@ export function useTransactionModal() {
     throw new Error("useTransactionModal must be used within a TransactionModalProvider");
   }
   return ctx;
+}
+
+function ShortcutDeepLinkWatcher({
+  onTrigger,
+}: {
+  onTrigger: (type: "income" | "expense") => void;
+}) {
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
+
+  useEffect(() => {
+    const catat = searchParams.get("catat");
+    if (!catat) return;
+
+    const txType = catat === "income" ? "income" : "expense";
+    onTrigger(txType);
+
+    // Clean ?catat=... from URL so refreshing doesn't re-trigger popup
+    const nextParams = new URLSearchParams(searchParams.toString());
+    nextParams.delete("catat");
+    const qs = nextParams.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+  }, [searchParams, pathname, router, onTrigger]);
+
+  return null;
 }
 
 export default function TransactionModalProvider({
@@ -50,6 +77,9 @@ export default function TransactionModalProvider({
     <TransactionModalContext.Provider
       value={{ openTransactionModal, openEditTransactionModal, closeTransactionModal }}
     >
+      <Suspense fallback={null}>
+        <ShortcutDeepLinkWatcher onTrigger={openTransactionModal} />
+      </Suspense>
       {children}
       <NewTransactionModal
         isOpen={isOpen}

@@ -1,5 +1,5 @@
 // app/layout.tsx
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import React from "react";
 import { Plus_Jakarta_Sans, Inter } from "next/font/google";
 import "./globals.css";
@@ -19,6 +19,13 @@ const inter = Inter({
   weight: ["400", "500", "600"],
 });
 
+export const viewport: Viewport = {
+  themeColor: "#111413",
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+};
+
 export const metadata: Metadata = {
   title: {
     default: "DompetKu — Catat Keuangan dengan Bijak",
@@ -27,6 +34,18 @@ export const metadata: Metadata = {
   description:
     "Pantau seluruh alur kas, alokasi tabungan otomatis, dan laporan aset terkonsolidasi dalam satu dasbor cerdas.",
   keywords: ["keuangan pribadi", "catat pengeluaran", "arus kas", "dompet digital"],
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "DompetKu",
+  },
+  icons: {
+    icon: [
+      { url: "/app-icon.svg", type: "image/svg+xml" },
+      { url: "/favicon.ico" },
+    ],
+    apple: "/app-icon.svg",
+  },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
